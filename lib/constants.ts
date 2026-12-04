@@ -7,7 +7,8 @@
 
 /* ------------------------------------------------------------------ */
 /* 速度：随图片数量线性插值                                            */
-/* 图片越少 → 每张更该被快速轮到 → 更快；图片越多 → 每张停留更久 → 更慢 */
+/* 自转：图片越少 → 每张更该被快速轮到 → 更快；图片越多 → 每张停留更久 → 更慢 */
+/* 画廊：反过来，图片越多 → 滚动越快（长条画廊要有"流动感"）           */
 /* ------------------------------------------------------------------ */
 
 /** 自转速度（rad/s） */
@@ -29,24 +30,25 @@ export function getSpinTarget(photoCount: number): number {
   return SPIN_SPEED.FAST + (SPIN_SPEED.SLOW - SPIN_SPEED.FAST) * t;
 }
 
-/** 画廊滚动速度（单位/秒） */
+/** 画廊滚动速度（单位/秒）：图片越多越快 */
 export const GALLERY_SPEED = {
-  FAST: 1.2, // 2 张：1.2 单位/秒
-  SLOW: 0.35, // 12 张：0.35 单位/秒
+  SLOW: 1.6, // 2 张：起步速度（原 1.2，整体调快；2 张时约 2.7s/张）
+  FAST: 3.2, // 12 张：最快（约 1.3s/张）
   MIN_COUNT: 2, // 低于 2 张不滚动
   MAX_COUNT: 12,
 } as const;
 
 /**
  * 画廊滚动目标速度：< 2 张恒为 0（单张固定居中，避免"从右侧消失再从左侧出现"）。
+ * 2~12 张之间从 SLOW 线性加速到 FAST —— 张数越多，滚动越快。
  */
 export function getGallerySpeedTarget(photoCount: number): number {
   if (photoCount < GALLERY_SPEED.MIN_COUNT) return 0;
-  if (photoCount >= GALLERY_SPEED.MAX_COUNT) return GALLERY_SPEED.SLOW;
+  if (photoCount >= GALLERY_SPEED.MAX_COUNT) return GALLERY_SPEED.FAST;
   const t =
     (photoCount - GALLERY_SPEED.MIN_COUNT) /
     (GALLERY_SPEED.MAX_COUNT - GALLERY_SPEED.MIN_COUNT);
-  return GALLERY_SPEED.FAST + (GALLERY_SPEED.SLOW - GALLERY_SPEED.FAST) * t;
+  return GALLERY_SPEED.SLOW + (GALLERY_SPEED.FAST - GALLERY_SPEED.SLOW) * t;
 }
 
 /** 速度本身的阻尼：λ=1.5 ≈ 2s 完成 95% 过渡，图片增删时不跳速 */

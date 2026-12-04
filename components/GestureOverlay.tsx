@@ -79,7 +79,6 @@ export default function GestureOverlay({
   const [message, setMessage] = useState(bus.message);
   const [handPresent, setHandPresent] = useState(false);
   const [pinching, setPinching] = useState(false);
-  const [gestureState, setGestureState] = useState<string>(bus.gestureState);
   /** 昵称（可为空串）；null 表示还没读到（SSR 兜底） */
   const [nickname, setNickname] = useState<string | null>(readNickname);
   const [askName, setAskName] = useState<boolean>(shouldAskName);
@@ -145,9 +144,6 @@ export default function GestureOverlay({
       });
       setPinching((prev) =>
         prev === bus.pinchRef.current.active ? prev : bus.pinchRef.current.active,
-      );
-      setGestureState((prev) =>
-        prev === bus.gestureState ? prev : bus.gestureState,
       );
     }, 320);
     return () => window.clearInterval(id);
@@ -347,7 +343,7 @@ export default function GestureOverlay({
           </div>
         )}
 
-        {/* ---------------- 左下：照片 + 形态 ---------------- */}
+        {/* ---------------- 左下：照片缩略图 + 上传/清空（不再显示手势状态文字） ---------------- */}
         <div
           className="pointer-events-auto absolute bottom-6 left-6 flex max-w-[62vw] flex-col gap-3 md:bottom-8 md:left-9"
           onPointerDown={(e) => e.stopPropagation()}
@@ -387,7 +383,6 @@ export default function GestureOverlay({
               {cards.length ? `已选 ${cards.length} 张` : "上传照片"}
             </button>
 
-
             {cards.length > 0 && (
               <button
                 type="button"
@@ -396,29 +391,6 @@ export default function GestureOverlay({
               >
                 清空
               </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 text-[10px] tracking-[0.05em] text-white/40">
-            <span
-              className={`h-1 w-1 rounded-full ${
-                status === "running"
-                  ? pinching
-                    ? "bg-gold"
-                    : "bg-emerald-400/70"
-                  : needsAttention
-                    ? "bg-red-400/80"
-                    : "bg-white/20"
-              }`}
-            />
-            <span>{message || STATUS_TEXT[status]}</span>
-            {status === "running" && (
-              <span className="rounded-full border border-white/10 px-1.5 py-[1px] text-[9px] uppercase tracking-[0.16em] text-white/35">
-                {gestureState}
-              </span>
-            )}
-            {status === "running" && !handPresent && (
-              <span className="text-white/30">· 把手放进画面</span>
             )}
           </div>
         </div>
@@ -456,7 +428,7 @@ export default function GestureOverlay({
             onPointerDown={(e) => e.stopPropagation()}
           >
             <p
-              className={`${brandScriptFont.className} brand-script whitespace-nowrap`}
+              className={`${brandScriptFont.className} brand-script brand-script-compact whitespace-nowrap`}
             >
               Merry Christmas
             </p>
@@ -513,10 +485,12 @@ export default function GestureOverlay({
               捏一下，把照片铺开
             </h2>
 
-            <p className="mt-5 text-[13px] leading-[1.95] text-white/60">
-              捏合手指 → 照片聚成水平画廊并自动轮播；松开 →
-              照片回到圣诞树四周；食指悬停某张照片 0.7 秒 → 放大查看，捏合退出。
-            </p>
+            <ul className="mt-5 list-disc space-y-1.5 pl-[18px] text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
+              <li>捏合手指：照片聚成水平画廊，并自动轮播</li>
+              <li>松开手指：照片回到圣诞树四周</li>
+              <li>食指悬停某张照片 0.7 秒：放大查看</li>
+              <li>再捏合一次：退出聚焦，回到画廊</li>
+            </ul>
 
             <p className="mt-4 text-[11px] leading-[1.8] text-white/28">
               摄像头画面默认不显示，只在本机推理，不上传任何数据。

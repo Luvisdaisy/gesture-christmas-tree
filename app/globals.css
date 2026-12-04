@@ -74,10 +74,11 @@ canvas {
 
 /* ---------------- 左上角品牌区 ---------------- */
 
-/* 花字 "Merry Christmas"：渐变填充 + 柔和投影，不依赖图片资源 */
+/* 花字 "Merry Christmas"：品牌区第一行，字号最大（必须显著大于下方昵称） */
 .brand-script {
-  font-size: clamp(28px, 3.9vw, 46px);
-  line-height: 1.1;
+  font-size: clamp(47px, 6.4vw, 76px);
+  /* 1.2 而不是 1.05：花字有较长的下行笔画，行高太紧会压到下面那行昵称 */
+  line-height: 1.2;
   letter-spacing: 0.015em;
   background: linear-gradient(
     100deg,
@@ -93,28 +94,38 @@ canvas {
     drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
 }
 
-/* 第二行：昵称，同一款花字、字号显著更大，作为主标题 */
-.brand-name {
-  font-size: clamp(44px, 6.6vw, 84px);
-  line-height: 1;
-  letter-spacing: 0.01em;
-  background: linear-gradient(
-    98deg,
-    #fff9e0 0%,
-    #f7d264 34%,
-    #e0ad2b 62%,
-    #fff3c4 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 22px rgba(245, 197, 66, 0.3));
+/* 昵称弹层复用同一花字，但弹层内宽有限，这里单独压小，避免 nowrap 溢出 */
+.brand-script-compact {
+  font-size: clamp(31px, 7.6vw, 40px);
+  line-height: 1.2;
 }
 
-/* 编辑态：输入框不用渐变（光标会看不见），改成实色 */
+/* 花字与昵称之间的呼吸间距（只影响布局，不参与文字渲染） */
+.brand-name-row {
+  margin-top: clamp(14px, 1.8vw, 24px);
+}
+
+/* 第二行：昵称。纯白实色、字号明显小于花字；
+   字体由 next/font 的 Noto Sans SC 提供（中英文同一字族），这里只负责颜色与斜势。
+   汉字字体基本没有斜体字面，font-style: italic 在部分浏览器里不会合成倾斜，
+   所以用 skew 保证一定呈现斜势，中英文表现一致。 */
+.brand-name {
+  font-size: clamp(25px, 3.1vw, 39px);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow:
+    0 2px 18px rgba(255, 255, 255, 0.22),
+    0 0 2px rgba(255, 255, 255, 0.35);
+  transform: skewX(-8deg);
+  transform-origin: left center;
+}
+
+/* 编辑态：输入框用实色白字，光标才看得见 */
 input.brand-name {
   background: none;
-  color: #f7f2e4;
-  -webkit-text-fill-color: #f7f2e4;
-  filter: none;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  text-shadow: none;
 }
