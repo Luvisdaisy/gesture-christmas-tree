@@ -5,7 +5,7 @@
 - 没有操作时场景也在自转，而且**速度随图片数量自适应**：1 张时约 9 秒一圈，12 张时约 52 秒一圈，0 张固定 31 秒一圈；画廊滚动同理（2 张 1.2 单位/秒 → 12 张 0.35 单位/秒）。数量变化时速度用 λ=1.5 阻尼过渡，约 2 秒完成，不会跳速。
 - 纯浏览器端计算：手势推理（MediaPipe HandLandmarker）、自转、画廊滚动、纹理合成全部在本机完成，没有服务端计算，也不上传任何画面。
 - 摄像头画面默认完全不可见，只在主动点开右上角相机按钮时才出现预览（带关键点骨架）。
-- 左上角是品牌区：一行花字 `Merry Christmas` + 一行可以点击改名的主标题（默认 `Haotian`，localStorage 持久化）。
+- 左上角是品牌区：一行花字 `Merry Christmas` + 一行同款花字的昵称。首次进入会要求填昵称（最多 12 个字符，可留空），localStorage 持久化，不设任何默认名。
 
 
 | 环绕模式 | 画廊模式 |
@@ -40,7 +40,7 @@ npm start        # 本地跑生产包
 - **上传照片**（左下角或右上角 `+`）：支持多选、也支持把图片直接拖进窗口，最多 12 张。
 - **右上角相机图标**：呼出/隐藏摄像头预览（含 21 点骨架与捏合连线），预览面板里可以彻底关闭摄像头。
 - **右上角 `?`**：重新打开手势说明。
-- **左上角名字**：点一下即可编辑，回车或点空白保存，Esc 取消；刷新后仍保留。
+- **左上角昵称**：点一下即可编辑（回车/失焦保存，Esc 取消）；留空时只显示一个虚线 `+` 入口，刷新后不再重复询问。
 
 ## 目录结构
 
@@ -54,7 +54,7 @@ components/
   PhotoCards.tsx            # 照片卡片：环绕 ↔ 画廊、billboard、聚焦、边缘羽化
   HandTracker.tsx           # 无 UI 挂载点：把手势引擎接到 bus
   GestureOverlay.tsx        # 引导浮层、上传、摄像头预览、极简 HUD
-  BrandMark.tsx             # 左上角品牌区（花字 + 可编辑名称）
+  BrandMark.tsx             # 左上角品牌区（花字 + 可编辑昵称）
 hooks/
   useHandGestures.ts        # MediaPipe 初始化 + 摄像头 + 推理循环 → 两路通道写 bus
   useImageUpload.ts         # 文件选择、objectURL 生命周期
@@ -208,8 +208,9 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | 15 | 12 张：自转 0.12、画廊 0.35 | 同上，clamp 到 SLOW |
 | 16 | 6 张删到 3 张：速度 2 秒内平滑加快 | 阻尼，无跳变 |
 | 17 | 只改两个常量对象即可调参 | `lib/constants.ts` |
-| 18 | 左上角品牌区：花字 + 可编辑名称 | `BrandMark.tsx` + `.brand-script` / `.brand-name` |
-| 19 | tab 标题固定 `ChrismasTree - Haotiantzz` | `app/layout.tsx` metadata |
+| 18 | 左上角品牌区：花字 + 同款花字昵称，无默认名 | `BrandMark.tsx` + `.brand-script` / `.brand-name` |
+| 19 | tab 标题固定 `ChristmasTree` | `app/layout.tsx` metadata |
+| 19b | 首次进入要求填昵称（≤12 字，可留空） | `GestureOverlay` 昵称弹层 + `readNickname` / `shouldAskName` |
 | 20 | HowToPlay 无任何示意图 | `GestureOverlay` 纯文本 |
 | 21 | 每次进入画廊从初始位置开始 | `isGalleryEntry` 边沿重置 |
 | 22 | 重置只发生一次，滚动中不跳回 | 同上，`prevState` 边沿判定 |

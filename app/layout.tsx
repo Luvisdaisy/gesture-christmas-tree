@@ -2,13 +2,13 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ChrismasTree - Haotiantzz",
+  title: "ChristmasTree",
   description:
     "45,000 粒子的 3D 光影圣诞树与照片画廊：捏合手指让照片铺成水平画廊，食指悬停即可放大查看。",
   applicationName: "Gesture Christmas Tree",
   authors: [{ name: "Gesture Christmas Tree" }],
   openGraph: {
-    title: "ChrismasTree - Haotiantzz",
+    title: "ChristmasTree",
     description: "45,000 粒子 · 手势画廊 · 照片聚焦",
     type: "website",
   },

@@ -3,45 +3,39 @@
 /**
  * BrandMark.tsx
  * ------------------------------------------------------------------
- * 左上角品牌区：花字 "Merry Christmas" + 可编辑的用户名称。
+ * 左上角品牌区：花字 "Merry Christmas" + 同款花字昵称（可编辑、可留空）。
  *
- * - 名称点击即编辑（回车 / 失焦保存，Esc 取消），localStorage 持久化；
- *   localStorage 不可用（隐私模式）时静默降级为仅本会话生效。
- * - 花字用 next/font 的 Great Vibes（构建期抓取并自托管，Vercel 上不依赖
- *   运行时访问 Google Fonts），渐变 + 投影做节日感，不引入图片资源。
+ * - 昵称由父级（GestureOverlay）持有并持久化，这里只负责展示与就地编辑。
+ * - 未填昵称时不显示任何默认名，只给一个虚线 "+" 入口。
+ * - 花字字体用 next/font 的 Great Vibes（构建期自托管），渐变 + 投影做节日感。
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Great_Vibes } from "next/font/google";
 
-const brandScript = Great_Vibes({
+/** 供昵称弹层复用，避免重复注册字体 */
+export const brandScriptFont = Great_Vibes({
   subsets: ["latin"],
   weight: "400",
   display: "swap",
 });
 
-const STORAGE_KEY = "xmas-brand-name";
-const DEFAULT_NAME = "Haotian";
-const MAX_LEN = 20;
+/** 昵称最大长度 */
+export const NICK_MAX = 12;
 
-export default function BrandMark() {
-  const [name, setName] = useState(DEFAULT_NAME);
+type Props = {
+  name: string;
+  onSave: (value: string) => void;
+};
+
+export default function BrandMark({ name, onSave }: Props) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(DEFAULT_NAME);
+  const [draft, setDraft] = useState(name);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // 读取持久化名称（SSR 下不执行）
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved && saved.trim()) {
-        setName(saved.trim().slice(0, MAX_LEN));
-        setDraft(saved.trim().slice(0, MAX_LEN));
-      }
-    } catch {
-      /* 隐私模式 / 禁用存储：忽略，仅本会话生效 */
-    }
-  }, []);
+    if (!editing) setDraft(name);
+  }, [name, editing]);
 
   useEffect(() => {
     if (!editing) return;
@@ -52,16 +46,9 @@ export default function BrandMark() {
   }, [editing]);
 
   const commit = useCallback(() => {
-    const next = draft.trim().slice(0, MAX_LEN) || DEFAULT_NAME;
-    setName(next);
-    setDraft(next);
+    onSave(draft.slice(0, NICK_MAX));
     setEditing(false);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      /* 写不进去也不影响当前显示 */
-    }
-  }, [draft]);
+  }, [draft, onSave]);
 
   const cancel = useCallback(() => {
     setDraft(name);
@@ -70,11 +57,11 @@ export default function BrandMark() {
 
   return (
     <div
-      className="pointer-events-auto absolute left-6 top-6 z-20 max-w-[52vw] animate-fade-in md:left-9 md:top-8"
+      className="pointer-events-auto absolute left-6 top-6 z-20 max-w-[56vw] animate-fade-in md:left-9 md:top-8"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <p
-        className={`${brandScript.className} brand-script whitespace-nowrap`}
+        className={`${brandScriptFont.className} brand-script whitespace-nowrap`}
         aria-label="Merry Christmas"
       >
         Merry Christmas
@@ -84,7 +71,7 @@ export default function BrandMark() {
         <input
           ref={inputRef}
           value={draft}
-          maxLength={MAX_LEN}
+          maxLength={NICK_MAX}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
@@ -96,20 +83,33 @@ export default function BrandMark() {
               cancel();
             }
           }}
-          aria-label="编辑名称"
-          className="brand-name mt-0.5 w-[calc(100%-2px)] max-w-[320px] rounded-none border-0 border-b border-gold/50 bg-transparent px-0 pb-0.5 text-gold/95 outline-none"
+          aria-label="编辑昵称"
+          className={`${brandScriptFont.className} brand-name w-[calc(100%-2px)] max-w-[340px] border-b border-gold/50 bg-transparent px-0 pb-1 outline-none`}
         />
-      ) : (
+      ) : name ? (
         <button
           type="button"
           onClick={() => {
             setDraft(name);
             setEditing(true);
           }}
-          title="点击修改名称"
-          className="brand-name mt-0.5 block max-w-full truncate text-left transition hover:text-white"
+          title="点击修改昵称"
+          className={`${brandScriptFont.className} brand-name block max-w-full truncate text-left`}
         >
           {name}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setDraft("");
+            setEditing(true);
+          }}
+          aria-label="添加昵称"
+          title="添加昵称"
+          className="brand-add mt-2 flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-gold/30 text-[20px] leading-none text-gold/45 transition hover:border-gold/60 hover:text-gold/80"
+        >
+          +
         </button>
       )}
     </div>
