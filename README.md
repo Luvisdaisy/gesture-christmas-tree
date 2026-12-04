@@ -1,0 +1,221 @@
+# 光影圣诞树 · Gallery Christmas Tree
+
+45,000 个发光粒子构成的 3D 圣诞树，树周围环绕着你的照片。**捏合手指**，照片会从树周围飞到一条水平画廊上自动轮播、同时星光散开成星云；**松开**，照片回到树身边、粒子重新聚成树。**食指悬停某张照片 0.7 秒**即可放大查看，再捏一下退出。
+
+- 没有操作时场景也在自转，而且**速度随图片数量自适应**：1 张时约 9 秒一圈，12 张时约 52 秒一圈，0 张固定 31 秒一圈；画廊滚动同理（2 张 1.2 单位/秒 → 12 张 0.35 单位/秒）。数量变化时速度用 λ=1.5 阻尼过渡，约 2 秒完成，不会跳速。
+- 纯浏览器端计算：手势推理（MediaPipe HandLandmarker）、自转、画廊滚动、纹理合成全部在本机完成，没有服务端计算，也不上传任何画面。
+- 摄像头画面默认完全不可见，只在主动点开右上角相机按钮时才出现预览（带关键点骨架）。
+
+
+| 环绕模式 | 画廊模式 |
+| --- | --- |
+| ![环绕](docs/preview-ring.jpg) | ![画廊](docs/preview-gallery.jpg) |
+
+> 6 张照片围绕树身（超过 8 张会自动分上下两圈）；捏合后照片落到正对相机的水平线上循环滚动，同时粒子散成星云。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 框架 | Next.js 15 (App Router) + TypeScript，3D 场景纯 CSR（`dynamic(..., { ssr: false })`） |
+| 3D | React Three Fiber 9 + @react-three/drei + @react-three/postprocessing |
+| 手势 | @mediapipe/tasks-vision（HandLandmarker，WASM 走 CDN） |
+| 样式 | Tailwind CSS（只用于 HUD / 引导层 / 上传按钮） |
+| 状态 | 不用任何状态库：一个可变的 `GestureBus` 对象充当跨组件 ref |
+
+## 快速开始
+
+```bash
+npm install
+npm run dev      # http://localhost:3000
+npm run build    # 生产构建
+npm start        # 本地跑生产包
+```
+
+首次打开会看到手势引导浮层。点「开启手势控制」→ 允许摄像头 → 手势生效。没有摄像头也能用鼠标拖拽旋转。
+
+其他操作：
+
+- **上传照片**（左下角或右上角 `+`）：支持多选、也支持把图片直接拖进窗口，最多 12 张。
+- **右上角相机图标**：呼出/隐藏摄像头预览（含 21 点骨架与捏合连线），预览面板里可以彻底关闭摄像头。
+- **右上角 `?`**：重新打开手势说明。
+
+## 目录结构
+
+```
+app/
+  page.tsx                  # CSR 挂载 <ChristmasTreeScene />
+  layout.tsx / globals.css
+components/
+  ChristmasTreeScene.tsx    # <Canvas>、相机、SceneMotion（状态机/自转）、Bloom、LOD 降级、HUD 装配
+  ParticleTree.tsx          # 45k 粒子 + 自定义 ShaderMaterial（uScatter / uDim）
+  PhotoCards.tsx            # 照片卡片：环绕 ↔ 画廊、billboard、聚焦、边缘羽化
+  HandTracker.tsx           # 无 UI 挂载点：把手势引擎接到 bus
+  GestureOverlay.tsx        # 引导浮层、上传、摄像头预览、极简 HUD
+hooks/
+  useHandGestures.ts        # MediaPipe 初始化 + 摄像头 + 推理循环 → 两路通道写 bus
+  useImageUpload.ts         # 文件选择、objectURL 生命周期
+lib/
+  constants.ts              # 自转/画廊/卡片尺寸/环绕半径等全部可调参数
+  treeGeometry.ts           # 45k 粒子的树形/星云坐标、颜色、尺寸
+  gestureMath.ts            # 捏合迟滞、阻尼
+  gestureStateMachine.ts    # 纯函数状态机（FOCUSED / GALLERY / AIM / IDLE）
+  composePhotoTexture.ts    # 图片 → CanvasTexture（铺满 + 细白边）
+```
+
+## 手势与状态
+
+推理循环（rAF + 60ms 节流 ≈ 16fps）算好两路通道写进 bus 的 ref，渲染循环只读，不触发任何 re-render：
+
+| 通道 | 来源 | 用途 |
+| --- | --- | --- |
+| `pinchRef {active, strength}` | landmark 4 / 8 的归一化距离（0.06 / 0.10 迟滞） | 画廊模式 + 粒子聚散 |
+| `aimRef {x, y}` | landmark 8 转 NDC | 照片瞄准 |
+
+状态机（`lib/gestureStateMachine.ts`，纯函数）优先级 **FOCUSED > GALLERY > AIM > IDLE**：
+
+| 状态 | 触发 | 自转 | 粒子 |
+| --- | --- | --- | --- |
+| FOCUSED | 已聚焦某张照片 | 目标 0 | 保持进入时的值 |
+| GALLERY | 捏合中 **且 photoCount ≥ 1** | 目标 0 | 目标 1（散成星云） |
+| AIM | 食指命中照片（2 帧进入 / 3 帧退出迟滞） | 目标 baseSpin × 0.5 | 目标 0 |
+| IDLE | 其余（含无手） | 目标 baseSpin | 目标 0 |
+
+自转角速度用 λ=3 的阻尼逼近目标，进出画廊/聚焦都有约 1s 的平滑过渡，不会突停突转。状态只写 ref 与 uniform，唯一允许的 setState 是聚焦切换那一瞬间的 `focusedCardId`。
+
+## 速度随图片数量自适应
+
+图片越少，单张越该被快速轮到；图片越多，每张越需要停留时间。两个速度都用**线性插值 + clamp**（不用指数/分段），公式与常量都在 `lib/constants.ts`：
+
+| 张数 | 自转 rad/s | 一圈 | 画廊 单位/秒 |
+| --- | --- | --- | --- |
+| 0 | 0.20（固定） | 31s | —（不滚动） |
+| 1 | 0.70 | 9s | 0（固定居中） |
+| 2 | 0.65 | 9.7s | 1.20 |
+| 4 | 0.54 | 11.6s | 0.97 |
+| 6 | 0.44 | 14.3s | 0.74 |
+| 12 | 0.12 | 52s | 0.35 |
+
+```ts
+export const SPIN_SPEED = { EMPTY: 0.2, FAST: 0.7, SLOW: 0.12, MAX_COUNT: 12 } as const;
+export const GALLERY_SPEED = { FAST: 1.2, SLOW: 0.35, MIN_COUNT: 2, MAX_COUNT: 12 } as const;
+```
+
+两个速度各有一个 ref（`spinSpeedRef` 在 `SceneMotion`、`gallerySpeedRef` 在 `PhotoCards`），每帧 `damp(当前, 目标, 1.5, dt)`，目标值由纯函数按当前张数现算 —— 图片增删不写 state、不跳速。
+
+**边界**：0 张时捏合只散开粒子、不进入 GALLERY（没有画廊可看）；1 张时进画廊但 `galleryOffset` 归零、卡片固定居中，不会出现"从右侧消失再从左侧冒出来"的空屏循环。
+
+## 照片卡片
+
+### 样式：Canvas 预合成，不用双层 mesh
+
+`lib/composePhotoTexture.ts`：填满白底 → 按 `contain` 把图片画进内部 → 四周只留 **2.5% 卡宽**的细白边 → 输出 `CanvasTexture`（sRGB、mipmap、anisotropy = renderer 上限）。只在图片加载时合成一次，`useFrame` 里绝不重绘。卡片世界尺寸 **3.4 × 2.27（3:2）**。
+
+### 环绕布局
+
+- 半径随高度变化，中下部最宽：`ringRadiusForY()` 给出 **9.5–11**。
+- 高度铺在树身中下部 `y ∈ [-1.5, 4.5]`。
+- **超过 8 张自动分上下两圈**，第二圈偏半格角度交错，避免单圈角度间距过小。
+- 每帧 `quaternion.copy(camera.quaternion)`，正面永远朝向相机。
+
+### 画廊（marquee）
+
+捏合时所有照片平滑（λ=5，约 0.6s）移到正对相机的水平平面 `[0, 3.0, 12]`，等间距 = 卡宽 × 1.25，以 0.9 单位/秒从右向左滚动：
+
+```
+totalWidth = max(n * spacing, 可见宽 * 1.5)     // 不足时稀疏分布，不复制克隆
+x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
+```
+
+`mod` 保证移出右侧的照片立刻从左侧连续出现；接近屏幕边缘（|ndc.x| 0.7→1.0）时材质 opacity 线性淡到 0.15 做羽化。聚焦期间 `galleryOffset` 冻结。
+
+### 聚焦
+
+NDC 距离 < 0.12 且持续 700ms（有手、未捏合）才聚焦：放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：捏合一次（若仍在捏合则回画廊，否则回环绕），或手离开 1.5s。退出后食指必须先离开照片，才会再次允许聚焦。
+
+## 性能与降级
+
+- **粒子**：45,000 个，单 `THREE.Points` + `BufferGeometry`。树形 / 星云坐标都在 attribute 里，聚散插值在顶点着色器 `mix(position, aChaos, uScatter)` 完成，每帧只更新 3 个 uniform。
+- **卡片**：纹理只合成一次；每帧只改 `position/scale/quaternion` 和已有材质的 `opacity`，不新建材质、不重建纹理。画廊循环里的 `mod` 是纯算术，无对象分配。
+- **Bloom**：阈值 0.8、强度 1.2，随 `scatterT` 微调到 1.5，聚焦时降 30%（直接改 `bloomRef.intensity`，不触发重渲染）。
+- **DPR**：桌面 `[1, 1.5]`，移动端 `1`。
+- **运行时降级**（单向）：2 秒窗口平均帧率 `< 45` → 30,000 粒子 + Bloom 0.8；仍 `< 40` → 20,000 粒子 + 关 Bloom。只改 `drawRange` 与 Bloom，几何体不重建。
+- **移动端**：直接以最低档启动（20k 粒子、无 Bloom）。
+- 验收 / 录屏可锁定画质：`?lod=0`（45k+Bloom1.2）、`?lod=1`（30k+0.8）、`?lod=2`（20k+无 Bloom）。
+
+## 调试
+
+开发环境下 bus 会挂到 `window.__gestureBus`，没有摄像头也能注入手势做验收：
+
+```js
+const b = window.__gestureBus;
+b.handPresentRef.current = true;
+b.lastSeenAt = performance.now();        // 需要周期性刷新，否则 1.5s 后退出聚焦
+b.aimRef.current = { x: 0.2, y: 0.1 };   // 食指位置（NDC）
+b.pinchRef.current.active = true;        // 进画廊 + 粒子散开
+console.log(b.gestureState, b.scatterT, b.sceneRotationY, b.rotationVelocity, b.focusActive);
+```
+
+生产构建不包含这段。
+
+## MediaPipe WASM 与 Vercel 部署
+
+WASM 默认从 CDN 加载：
+
+```
+https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm
+```
+
+`@mediapipe/tasks-vision` 只在客户端 `await import()`，`HandTracker` 是 `"use client"`，WASM / 模型不会进入 Serverless Function 的 trace，不会触发 Vercel 的 50MB 限制。
+
+访问不了 jsDelivr 时改用本地静态资源（代码内置 `/wasm` 作为第二候选，失败自动回退）：
+
+```bash
+mkdir -p public/wasm
+cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
+```
+
+模型文件 `hand_landmarker.task` 来自
+`https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`，如需完全离线，下载到 `public/models/` 并改 `hooks/useHandGestures.ts` 的 `MODEL_URL`。
+
+部署：推到 GitHub → Vercel New Project → Framework 自动识别 Next.js，无需 `vercel.json`、无需自定义 Serverless Function → 每次 push 自动部署。
+
+> 摄像头需要安全上下文（HTTPS 或 localhost），Vercel 默认域名满足。
+
+## 验收对照
+
+| # | 验收项 | 实现位置 |
+| --- | --- | --- |
+| 1 | 45k 粒子树 + Bloom + 无需操作自动自转 | `SceneMotion` 的 `spinTargetFor` + `BASE_SPIN` |
+| 2 | 图片铺满 + 细白边、卡片放大、无穿模 | `composePhotoTexture.ts` + `CARD_W/CARD_H` + `buildLayout` |
+| 3 | 任意角度正面朝相机 | `PhotoCards` 每帧 `quaternion.copy` |
+| 4 | 捏合 → 星云 + 水平画廊轮播 + 无缝循环 + 边缘淡出 | `GALLERY_*` + `marquee mod` + `feather` |
+| 5 | 松开 → 回环绕、粒子聚回、自转 1s 内恢复 | `galleryBlend` + `LAMBDA_SPIN` |
+| 6 | 悬停 0.7s 放大、其余变暗、树降亮；捏合退出 | `PhotoCards` 命中计时 + `uDim` |
+| 7 | 聚焦/画廊期间不自转 | `spinTargetFor` 返回 0 |
+| 8 | 摄像头默认不可见 + 首次引导（V3 文案） | `HandTracker`（零 DOM）+ `GestureOverlay` |
+| 9 | 6 张分两圈；2 张不克隆 | `TWO_RING_THRESHOLD` + `totalWidth` 取 max |
+| 10 | build 通过 / Vercel 无 50MB / 移动端不崩 / 降级不突变 | 动态 import + CDN WASM + `isMobileEnv()` + `drawRange` |
+| 11 | 0 张：自转 0.2，捏合只散粒子、不进画廊 | `getSpinTarget(0)` + 状态机 `photoCount >= 1` |
+| 12 | 1 张：2 秒内平滑加速到 0.7 | `LAMBDA_SPEED` |
+| 13 | 1 张进画廊：卡片固定居中不滚动 | `getGallerySpeedTarget(1) = 0` + offset 归零 |
+| 14 | 6 张：自转 ≈0.44、画廊 ≈0.74 | 线性插值 |
+| 15 | 12 张：自转 0.12、画廊 0.35 | 同上，clamp 到 SLOW |
+| 16 | 6 张删到 3 张：速度 2 秒内平滑加快 | 阻尼，无跳变 |
+| 17 | 只改两个常量对象即可调参 | `lib/constants.ts` |
+
+## 可调参数速查（`lib/constants.ts`）
+
+| 参数 | 说明 |
+| --- | --- |
+| `SPIN_SPEED` / `GALLERY_SPEED` | 两个速度对象（EMPTY/FAST/SLOW/MAX_COUNT…），改这里即可 |
+| `LAMBDA_SPEED` | 速度过渡阻尼，1.5 ≈ 2s |
+| `GALLERY_Y` / `GALLERY_Z` | 画廊平面位置 |
+| `GALLERY_SPACING_RATIO` / `GALLERY_MIN_SPAN_RATIO` | 画廊间距、最少铺满屏宽的倍数 |
+| `CARD_W` / `CARD_H` / `CARD_EDGE_RATIO` | 卡片尺寸与白边比例 |
+| `RING_R_MIN` / `RING_R_MAX` / `RING_WIDEST_Y` | 环绕半径与最宽高度 |
+| `CARD_Y_MIN` / `CARD_Y_MAX` / `TWO_RING_THRESHOLD` | 高度范围与分圈阈值 |
+| `FOCUS_DISTANCE` / `FOCUS_SCALE_MAX` / `DIM_OPACITY` | 聚焦距离、倍率、压暗 |
+| `AIM_RADIUS` / `AIM_DWELL_MS` / `FOCUS_LOST_MS` | 瞄准命中与驻留 |
+| `LAMBDA_CARD` / `LAMBDA_GALLERY` / `LAMBDA_SPIN` | 三档阻尼 |
+| `TEXTURE_HIGH` / `TEXTURE_LOW` / `TEXTURE_DOWNGRADE_COUNT` | 纹理分辨率与降级阈值 |

@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --night: #04070a;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--night);
+  color: #f2ede0;
+  overscroll-behavior: none;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 沉浸式舞台：任何滚动条 / 选中高亮都会破坏全屏感 */
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  background:
+    radial-gradient(120% 90% at 50% 42%, #0a1512 0%, #05090c 45%, #020405 100%);
+  user-select: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+/* 暗角 + 顶部微弱金光，纯 CSS，不占用 WebGL 预算 */
+.vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(70% 55% at 50% 46%, rgba(245, 197, 66, 0.055) 0%, transparent 62%),
+    radial-gradient(120% 100% at 50% 50%, transparent 42%, rgba(0, 0, 0, 0.62) 100%);
+  mix-blend-mode: screen;
+}
+
+.vignette-dark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(105% 85% at 50% 48%, transparent 38%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+canvas {
+  display: block;
+  outline: none;
+}
+
+/* 摄像头预览小窗里的镜像 video */
+.preview-video {
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise-in,
+  .animate-fade-in {
+    animation: none !important;
+  }
+}
