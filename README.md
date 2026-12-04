@@ -5,13 +5,14 @@
 - 没有操作时场景也在自转，而且**速度随图片数量自适应**：1 张时约 9 秒一圈，12 张时约 52 秒一圈，0 张固定 31 秒一圈；画廊滚动同理（2 张 1.2 单位/秒 → 12 张 0.35 单位/秒）。数量变化时速度用 λ=1.5 阻尼过渡，约 2 秒完成，不会跳速。
 - 纯浏览器端计算：手势推理（MediaPipe HandLandmarker）、自转、画廊滚动、纹理合成全部在本机完成，没有服务端计算，也不上传任何画面。
 - 摄像头画面默认完全不可见，只在主动点开右上角相机按钮时才出现预览（带关键点骨架）。
+- 左上角是品牌区：一行花字 `Merry Christmas` + 一行可以点击改名的主标题（默认 `Haotian`，localStorage 持久化）。
 
 
 | 环绕模式 | 画廊模式 |
 | --- | --- |
 | ![环绕](docs/preview-ring.jpg) | ![画廊](docs/preview-gallery.jpg) |
 
-> 6 张照片围绕树身（超过 8 张会自动分上下两圈）；捏合后照片落到正对相机的水平线上循环滚动，同时粒子散成星云。
+> 左：照片围绕树身分布（超过 8 张会自动分上下两圈）；右：捏合后照片落到正对相机的水平线上循环滚动，边缘淡出，同时粒子散成星云。
 
 ## 技术栈
 
@@ -39,6 +40,7 @@ npm start        # 本地跑生产包
 - **上传照片**（左下角或右上角 `+`）：支持多选、也支持把图片直接拖进窗口，最多 12 张。
 - **右上角相机图标**：呼出/隐藏摄像头预览（含 21 点骨架与捏合连线），预览面板里可以彻底关闭摄像头。
 - **右上角 `?`**：重新打开手势说明。
+- **左上角名字**：点一下即可编辑，回车或点空白保存，Esc 取消；刷新后仍保留。
 
 ## 目录结构
 
@@ -52,6 +54,7 @@ components/
   PhotoCards.tsx            # 照片卡片：环绕 ↔ 画廊、billboard、聚焦、边缘羽化
   HandTracker.tsx           # 无 UI 挂载点：把手势引擎接到 bus
   GestureOverlay.tsx        # 引导浮层、上传、摄像头预览、极简 HUD
+  BrandMark.tsx             # 左上角品牌区（花字 + 可编辑名称）
 hooks/
   useHandGestures.ts        # MediaPipe 初始化 + 摄像头 + 推理循环 → 两路通道写 bus
   useImageUpload.ts         # 文件选择、objectURL 生命周期
@@ -129,6 +132,8 @@ x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
 
 `mod` 保证移出右侧的照片立刻从左侧连续出现；接近屏幕边缘（|ndc.x| 0.7→1.0）时材质 opacity 线性淡到 0.15 做羽化。聚焦期间 `galleryOffset` 冻结。
 
+**每次重新进入画廊都从初始排列开始**：状态机暴露 `isGalleryEntry(prev, next)` 这个纯函数，`PhotoCards` 只在 `非 GALLERY → GALLERY` 的那一帧把 `galleryOffset` 归零一次（含"聚焦退出后回画廊"的路径）；画廊持续滚动期间不会重复重置。归零前会先把偏移折叠到 ±半个周期（`mod` 同余，画面完全等价），所以渲染用的那个偏移只要阻尼回卷半圈以内，不会出现长距离倒卷。
+
 ### 聚焦
 
 NDC 距离 < 0.12 且持续 700ms（有手、未捏合）才聚焦：放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：捏合一次（若仍在捏合则回画廊，否则回环绕），或手离开 1.5s。退出后食指必须先离开照片，才会再次允许聚焦。
@@ -203,6 +208,11 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | 15 | 12 张：自转 0.12、画廊 0.35 | 同上，clamp 到 SLOW |
 | 16 | 6 张删到 3 张：速度 2 秒内平滑加快 | 阻尼，无跳变 |
 | 17 | 只改两个常量对象即可调参 | `lib/constants.ts` |
+| 18 | 左上角品牌区：花字 + 可编辑名称 | `BrandMark.tsx` + `.brand-script` / `.brand-name` |
+| 19 | tab 标题固定 `ChrismasTree - Haotiantzz` | `app/layout.tsx` metadata |
+| 20 | HowToPlay 无任何示意图 | `GestureOverlay` 纯文本 |
+| 21 | 每次进入画廊从初始位置开始 | `isGalleryEntry` 边沿重置 |
+| 22 | 重置只发生一次，滚动中不跳回 | 同上，`prevState` 边沿判定 |
 
 ## 可调参数速查（`lib/constants.ts`）
 

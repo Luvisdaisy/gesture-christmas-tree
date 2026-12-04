@@ -370,9 +370,6 @@ export default function ChristmasTreeScene() {
         onFiles={addFiles}
         onRemoveCard={removeCard}
         onClearCards={clear}
-        particleCount={step.count}
-        bloomIntensity={step.bloom}
-        qualityLevel={quality}
       />
     </div>
   );

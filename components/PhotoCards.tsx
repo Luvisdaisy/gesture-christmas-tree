@@ -45,6 +45,7 @@ import {
   ringRadiusForY,
 } from "@/lib/constants";
 import { composePhotoTexture, textureSizeFor } from "@/lib/composePhotoTexture";
+import { isGalleryEntry, type GestureState } from "@/lib/gestureStateMachine";
 import type { GestureBus } from "@/hooks/useHandGestures";
 
 /** 浮动：幅度 0.15 / 周期 3s */
@@ -183,8 +184,12 @@ export default function PhotoCards({ urls, bus }: Props) {
 
   /** 环绕 ↔ 画廊的形态混合，0 = 全部在环上，1 = 全部在画廊 */
   const galleryBlend = useRef(0);
-  /** 画廊滚动偏移（单位） */
+  /** 画廊滚动的逻辑偏移（单位）：进入画廊的边沿会被重置为 0 */
   const galleryOffset = useRef(0);
+  /** 渲染用的偏移：阻尼跟随逻辑偏移，重置时平滑回卷而不是瞬移 */
+  const galleryOffsetView = useRef(0);
+  /** 上一帧的状态，用于识别 GALLERY 进入边沿 */
+  const prevState = useRef<GestureState>(bus.gestureState);
   /** 当前画廊滚动速度：随图片数量自适应，λ=1.5 平滑过渡 */
   const gallerySpeedRef = useRef(0);
 
@@ -305,6 +310,26 @@ export default function PhotoCards({ urls, bus }: Props) {
     const totalWidth = Math.max(total * scaledSpacing, visW * GALLERY_MIN_SPAN_RATIO);
     const halfWidth = totalWidth / 2;
 
+    /* ---------------- 进入 GALLERY 的边沿：重置到初始排列 -------------- */
+    // 只在"非 GALLERY → GALLERY"这一帧做一次（含 FOCUSED 退出回画廊的路径），
+    // 画廊持续期间绝不每帧重置。
+    if (isGalleryEntry(prevState.current, bus.gestureState)) {
+      // 先把偏移折叠到 ±半个周期：与当前画面完全等价（mod 同余），
+      // 这样即使已经滚了很久，回卷也只是一次短距离滑动。
+      const folded = mod(galleryOffset.current + halfWidth, totalWidth) - halfWidth;
+      galleryOffsetView.current = folded;
+      galleryOffset.current = 0;
+    }
+    prevState.current = bus.gestureState;
+
+    // 渲染偏移 = 逻辑偏移的阻尼跟随（λ≈6，约 0.5s 到位）
+    galleryOffsetView.current = damp(
+      galleryOffsetView.current,
+      galleryOffset.current,
+      6,
+      dt,
+    );
+
     /* ---------------- 聚焦位姿 ---------------- */
     camera.getWorldDirection(forward);
     focusPos.copy(camera.position).addScaledVector(forward, FOCUS_DISTANCE);
@@ -333,7 +358,8 @@ export default function PhotoCards({ urls, bus }: Props) {
 
       // 画廊位（marquee 无缝循环）
       const gx =
-        mod(i * scaledSpacing + galleryOffset.current + halfWidth, totalWidth) - halfWidth;
+        mod(i * scaledSpacing + galleryOffsetView.current + halfWidth, totalWidth) -
+        halfWidth;
 
       const x = lerp(ox, gx, gb);
       const y = lerp(oy, GALLERY_Y, gb);

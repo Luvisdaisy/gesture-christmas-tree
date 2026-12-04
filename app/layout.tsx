@@ -2,14 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "手势光影圣诞树 · Gesture Christmas Tree",
+  title: "ChrismasTree - Haotiantzz",
   description:
-    "45,000 粒子的 3D 光影圣诞树，用手捏合与移动控制旋转，上传照片变成环绕树身的拍立得卡片。",
+    "45,000 粒子的 3D 光影圣诞树与照片画廊：捏合手指让照片铺成水平画廊，食指悬停即可放大查看。",
   applicationName: "Gesture Christmas Tree",
   authors: [{ name: "Gesture Christmas Tree" }],
   openGraph: {
-    title: "手势光影圣诞树",
-    description: "45,000 粒子 · 手势旋转 · 拍立得卡片",
+    title: "ChrismasTree - Haotiantzz",
+    description: "45,000 粒子 · 手势画廊 · 照片聚焦",
     type: "website",
   },
 };

@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GestureBus, HandStatus } from "@/hooks/useHandGestures";
+import BrandMark from "./BrandMark";
 import type { CardItem } from "@/hooks/useImageUpload";
 
 const GUIDE_KEY = "xmas-gesture-guide-v1";
@@ -33,9 +34,6 @@ type Props = {
   onFiles: (files: FileList | File[]) => void;
   onRemoveCard: (id: string) => void;
   onClearCards: () => void;
-  particleCount: number;
-  bloomIntensity: number;
-  qualityLevel: number;
 };
 
 const STATUS_TEXT: Record<HandStatus, string> = {
@@ -52,9 +50,6 @@ export default function GestureOverlay({
   onFiles,
   onRemoveCard,
   onClearCards,
-  particleCount,
-  bloomIntensity,
-  qualityLevel,
 }: Props) {
   const [showGuide, setShowGuide] = useState(false);
   const [showCam, setShowCam] = useState(false);
@@ -208,20 +203,8 @@ export default function GestureOverlay({
     <>
       {/* 只让 HUD 自身接收指针事件，避免抢占场景拖拽 */}
       <div className="pointer-events-none absolute inset-0 z-20 select-none">
-        {/* ---------------- 左上：标题 ---------------- */}
-        <header className="pointer-events-none absolute left-6 top-6 animate-fade-in md:left-9 md:top-8">
-          <p className="text-[10px] uppercase tracking-[0.46em] text-gold/60">
-            gesture edition
-          </p>
-          <h1 className="mt-2 text-[15px] font-light tracking-[0.16em] text-white/85">
-            手势光影圣诞树
-          </h1>
-          <p className="mt-1.5 text-[10.5px] tracking-[0.06em] text-white/35">
-            {particleCount.toLocaleString("en-US")} particles · bloom{" "}
-            {bloomIntensity > 0 ? bloomIntensity.toFixed(1) : "off"} · LOD{" "}
-            {qualityLevel + 1}/3
-          </p>
-        </header>
+        <BrandMark />
+
 
         {/* ---------------- 右上：工具栏 ---------------- */}
         <div
@@ -419,33 +402,10 @@ export default function GestureOverlay({
               捏一下，把照片铺开
             </h2>
 
-            <div className="my-5 flex items-center justify-center">
-              <HandGlyph />
-            </div>
-
-            <ul className="space-y-2.5 text-[12.5px] leading-[1.75] text-white/55">
-              <li className="flex gap-2.5">
-                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-gold/70" />
-                <span>
-                  <span className="text-gold/90">捏合手指</span>
-                  → 照片聚成水平画廊并自动轮播，星光同时散开。
-                </span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-gold/70" />
-                <span>
-                  <span className="text-gold/90">松开手指</span>
-                  → 照片回到圣诞树四周，粒子聚回树形。
-                </span>
-              </li>
-              <li className="flex gap-2.5">
-                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-gold/70" />
-                <span>
-                  <span className="text-gold/90">食指悬停某张照片 0.7 秒</span>
-                  → 放大查看，捏合退出。
-                </span>
-              </li>
-            </ul>
+            <p className="mt-5 text-[13px] leading-[1.95] text-white/60">
+              捏合手指 → 照片聚成水平画廊并自动轮播；松开 →
+              照片回到圣诞树四周；食指悬停某张照片 0.7 秒 → 放大查看，捏合退出。
+            </p>
 
             <p className="mt-4 text-[11px] leading-[1.8] text-white/28">
               摄像头画面默认不显示，只在本机推理，不上传任何数据。
@@ -529,62 +489,6 @@ function HelpIcon() {
       <circle cx="12" cy="12" r="8.5" />
       <path d="M9.6 9.4a2.5 2.5 0 0 1 4.7 1c0 1.7-2.3 2-2.3 3.6" strokeLinecap="round" />
       <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-/** 纯 SVG 手势示意：拇指 + 食指捏合 */
-function HandGlyph() {
-  return (
-    <svg viewBox="0 0 220 120" className="h-[104px] w-full">
-      <defs>
-        <linearGradient id="glyphGold" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#F5C542" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#D4A017" stopOpacity="0.6" />
-        </linearGradient>
-      </defs>
-      {/* 掌 */}
-      <path
-        d="M62 108c-8-14-10-30-7-44 2-8 12-9 14-1l4 12V42c0-6 8-6 8 0v22"
-        fill="none"
-        stroke="url(#glyphGold)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      {/* 食指 */}
-      <path
-        d="M81 64V34c0-6 8-6 8 0v20"
-        fill="none"
-        stroke="url(#glyphGold)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      {/* 拇指 */}
-      <path
-        d="M55 56c-8-2-12 6-6 11l16 14"
-        fill="none"
-        stroke="url(#glyphGold)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      {/* 指尖两个光点 */}
-      <circle cx="85" cy="33" r="4.5" fill="#F5C542" opacity="0.9" />
-      <circle cx="47" cy="67" r="4.5" fill="#F5C542" opacity="0.9" />
-      <path d="M85 33 47 67" stroke="#F5C542" strokeWidth="1" strokeDasharray="3 4" opacity="0.55" />
-
-      {/* 旋转指示 */}
-      <path
-        d="M132 60a28 28 0 1 0 28 28"
-        fill="none"
-        stroke="#F5C542"
-        strokeOpacity="0.35"
-        strokeWidth="1.4"
-        strokeDasharray="4 6"
-      />
-      <path d="M160 88l1.6-9.4-8.6 4.4z" fill="#F5C542" fillOpacity="0.5" />
-      <text x="139" y="52" fill="#F5C542" fillOpacity="0.4" fontSize="9" letterSpacing="2">
-        PINCH
-      </text>
     </svg>
   );
 }

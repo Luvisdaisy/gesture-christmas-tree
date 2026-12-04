@@ -75,6 +75,14 @@ export function resolveGestureState(
   return "IDLE";
 }
 
+/**
+ * 是否"刚刚进入 GALLERY"（用于一次性重置画廊起始位置）。
+ * 放在状态机模块里，保证边沿判定只有一处定义。
+ */
+export function isGalleryEntry(prev: GestureState, next: GestureState): boolean {
+  return next === "GALLERY" && prev !== "GALLERY";
+}
+
 /** 该状态下场景自转的目标角速度（rad/s） */
 export function spinTargetFor(state: GestureState, baseSpin: number): number {
   switch (state) {
