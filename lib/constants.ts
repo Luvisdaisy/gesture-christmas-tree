@@ -106,6 +106,31 @@ export const AIM_DEPTH_TIE = 0.6;
 /** 驻留 700ms 进入聚焦 */
 export const AIM_DWELL_MS = 700;
 
+/* ------------------------------------------------------------------ */
+/* 五指姿态判定（详见 lib/fingerPose.ts）                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * straightness = |指尖 − 指根| / 骨链总长：1 = 完全笔直，握拳约 0.4。
+ * 进入 / 退出用两个不同阈值，中间是死区（落在死区的帧不改变上一次判定）。
+ */
+export const POSE = {
+  /** ≥ 该值视为伸直 */
+  STRAIGHT_ENTER: 0.88,
+  /** ≤ 该值视为弯曲 */
+  STRAIGHT_EXIT: 0.74,
+  /** 单根手指要连续几帧同向才提交（16fps ≈ 62ms/帧） */
+  FINGER_COMMIT_FRAMES: 2,
+  /** 整个姿态要连续几帧一致才提交；与逐指去抖串起来 ≈3 帧 ≈190ms 完成切换 */
+  POSE_COMMIT_FRAMES: 2,
+  /** 连续丢几帧才认为手离开（单帧漏检不打断） */
+  HAND_LOST_FRAMES: 2,
+  /** 归一化手掌尺寸下限（wrist→中指 MCP），太小说明手太远 */
+  MIN_PALM_SIZE: 0.04,
+  /** HandLandmarker 手性置信度下限 */
+  MIN_HAND_SCORE: 0.6,
+} as const;
+
 /** 纹理分辨率：卡片数 > 12 时降到 768×512，省显存 */
 export const TEXTURE_HIGH = { width: 1024, height: 683 };
 export const TEXTURE_LOW = { width: 768, height: 512 };

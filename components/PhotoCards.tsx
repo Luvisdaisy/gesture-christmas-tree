@@ -5,9 +5,15 @@
  * ------------------------------------------------------------------
  * 照片卡片：环绕模式 ↔ 画廊模式，两套坐标由同一个 useFrame 统一插值。
  *
- * - 环绕（IDLE / AIM）：位置 = baseAngle + sceneRotationY，半径随高度变化；
+ * 手势（五指姿态，见 lib/fingerPose.ts）：
+ * - 张掌 OPEN：环绕布局（IDLE），照片绕树分布
+ * - 握拳 FIST：画廊布局（GALLERY），照片落到正对相机的水平线上轮播
+ * - 仅食指 POINT：瞄准（AIM），指尖落在卡片投影矩形内并驻留 700ms → 聚焦
+ * - 聚焦期间张掌 / 握拳都会退出（回树 / 回画廊），手离开 1.5s 也退出
+ *
+ * - 环绕（OPEN / IDLE / AIM）：位置 = baseAngle + sceneRotationY，半径随高度变化；
  *   超过 8 张自动分上下两圈错开。
- * - 画廊（GALLERY）：所有卡片落到正对相机的同一水平线（z=12, y=3），
+ * - 画廊（FIST）：所有卡片落到正对相机的同一水平线（z=12, y=3），
  *   x 由 marquee 决定，无缝循环 + 边缘羽化，不复制克隆。
  * - 朝向永远是 billboard：quaternion.copy(camera.quaternion)。
  * - 聚焦（FOCUSED）：放大到相机前方，其余压暗，粒子树降亮。
@@ -195,9 +201,12 @@ export default function PhotoCards({ urls, bus }: Props) {
   const gallerySpeedRef = useRef(0);
 
   const dwell = useRef<{ id: string | null; since: number }>({ id: null, since: 0 });
-  const prevPinch = useRef(false);
-  /** 捏合退出聚焦后，食指离开卡片才允许再次聚焦 */
+  /**
+   * 超时退出聚焦后，食指必须"离开那张照片"才允许再次聚焦。
+   * 手势消失期间不解除（否则手一抬走保护就失效），所以只记离开的目标 id。
+   */
   const needsAimRelease = useRef(false);
+  const releaseFromRef = useRef<string | null>(null);
 
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const focusPos = useMemo(() => new THREE.Vector3(), []);
@@ -236,6 +245,9 @@ export default function PhotoCards({ urls, bus }: Props) {
       if (focusedRef.current === id) return;
       focusedRef.current = id;
       dwell.current = { id: null, since: 0 };
+      // 已经聚焦了，就不再需要"必须先离开"的保护
+      needsAimRelease.current = false;
+      releaseFromRef.current = null;
       bus.focusActive = true;
       setFocusedId(id); // 只在切换瞬间 setState
     },
@@ -256,25 +268,34 @@ export default function PhotoCards({ urls, bus }: Props) {
     const now = performance.now();
     const elapsed = state.clock.elapsedTime;
 
-    const pinch = bus.pinchRef.current;
+    const pose = bus.pose;
     const handPresent = bus.handPresentRef.current;
     const aim = bus.aimRef.current;
     const focusedNow = focusedRef.current;
+    /** 握拳 = 画廊态；张掌（OPEN）与其余姿态都回环绕 */
+    const galleryPose = pose === "FIST";
+    /** 只有"仅食指伸直"的姿态参与瞄准，张掌 / 握拳都不会误触聚焦 */
+    const pointing = pose === "POINT";
 
-    /* ---------------- 退出聚焦：捏合一次 / 手离开 1.5s ------------ */
-    const pinchEdge = pinch.active && !prevPinch.current;
-    prevPinch.current = pinch.active;
-
+    /* ---------------- 退出聚焦：握拳 / 张掌 / 手离开 1.5s --------------
+       姿态已经过 3 帧去抖（≈190ms），所以这几个出口都是"明确动作"，
+       过渡帧（OTHER）不会把用户踢出聚焦。 */
     if (focusedNow) {
-      if (pinchEdge) exitFocus();
-      else if (now - bus.lastSeenAt > FOCUS_LOST_MS) exitFocus();
+      if (pose === "OPEN" || pose === "FIST") {
+        exitFocus();
+      } else if (now - bus.lastSeenAt > FOCUS_LOST_MS) {
+        exitFocus();
+        // 仅"超时"这一条需要额外保护：手回来时如果还指着同一张，不允许立刻重新聚焦
+        needsAimRelease.current = true;
+        releaseFromRef.current = focusedNow;
+      }
     }
 
     /* ---------------- 形态混合：环绕 ↔ 画廊（λ=5，约 0.6s） ------- */
     if (!focusedRef.current) {
       galleryBlend.current = damp(
         galleryBlend.current,
-        pinch.active ? 1 : 0,
+        galleryPose ? 1 : 0,
         LAMBDA_GALLERY,
         dt,
       );
@@ -290,7 +311,7 @@ export default function PhotoCards({ urls, bus }: Props) {
       dt,
     );
 
-    if (pinch.active && !focusedRef.current) {
+    if (galleryPose && !focusedRef.current) {
       if (total >= 2) {
         galleryOffset.current -= gallerySpeedRef.current * dt; // 从右向左
       } else {
@@ -345,7 +366,9 @@ export default function PhotoCards({ urls, bus }: Props) {
     );
 
     /* ---------------- 第一遍：布局坐标 + 瞄准候选 ---------------- */
-    const scanning = !focusedNow && handPresent && !pinch.active;
+    // 用退出聚焦之后的实时状态（focusedRef）而不是帧首快照：否则"退出那一帧"
+    // 仍会被当成聚焦中，扫描不到候选，needsAimRelease 的保护当场失效。
+    const scanning = !focusedRef.current && handPresent && pointing;
     /** 命中候选里"离相机最近"的那张（深度），不是离指尖最近的那张 */
     let bestId: string | null = null;
     let bestDepth = Infinity;
@@ -425,7 +448,19 @@ export default function PhotoCards({ urls, bus }: Props) {
     }
 
     /* ---------------- 驻留计时 → 进入聚焦 ---------------- */
-    if (!bestId) needsAimRelease.current = false;
+    // "必须先离开那张照片"的保护：只认三种解除方式 ——
+    //   1) 姿态明确切到张掌 / 握拳（用户主动换了动作）
+    //   2) 手在、仍是指向姿态、且已经不再指同一张
+    // 手势消失期间不解除（否则手一抬走保护就失效），所以这里用实时状态而不是帧首快照。
+    if (
+      needsAimRelease.current &&
+      (pose === "OPEN" ||
+        pose === "FIST" ||
+        (handPresent && pointing && bestId !== releaseFromRef.current))
+    ) {
+      needsAimRelease.current = false;
+      releaseFromRef.current = null;
+    }
     const canAim = scanning && !needsAimRelease.current;
 
     if (bestId && canAim) {

@@ -93,8 +93,7 @@ function SceneMotion({
   useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0) return;
-    const now = performance.now();
-    const pinch = bus.pinchRef.current;
+    const pose = bus.pose;
     const handPresent = bus.handPresentRef.current;
 
     /* ---------------- 速度自适应：目标随图片数量线性变化，走阻尼 ----- */
@@ -111,7 +110,7 @@ function SceneMotion({
     const state = resolveGestureState(
       {
         focusActive: bus.focusActive,
-        pinchActive: pinch.active,
+        pose,
         handPresent,
         aimHit: bus.aimHit,
         photoCount,
@@ -128,7 +127,7 @@ function SceneMotion({
 
     /* ---------------- 散开程度：τ=0.18s 指数阻尼，禁止跳变 ---------- */
     // 聚焦时 scatterTargetFor 返回 null → 保持进入聚焦那一刻的散开程度
-    const scatterTarget = scatterTargetFor(state, pinch.active);
+    const scatterTarget = scatterTargetFor(state, pose === "FIST");
     if (scatterTarget !== null) {
       bus.scatterT = damp(bus.scatterT, scatterTarget, SCATTER_LAMBDA, dt);
     }

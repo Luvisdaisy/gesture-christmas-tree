@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "ChristmasTree",
   description:
-    "45,000 粒子的 3D 光影圣诞树与照片画廊：捏合手指让照片铺成水平画廊，食指悬停即可放大查看。",
+    "45,000 粒子的 3D 光影圣诞树与照片画廊：张开五指回到圣诞树，握拳让照片铺成水平画廊，只伸食指悬停即可放大查看。",
   applicationName: "Gesture Christmas Tree",
   authors: [{ name: "Gesture Christmas Tree" }],
   openGraph: {

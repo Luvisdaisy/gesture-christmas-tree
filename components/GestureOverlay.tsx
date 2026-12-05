@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GestureBus, HandStatus } from "@/hooks/useHandGestures";
+import type { FingerName, HandPose } from "@/lib/fingerPose";
 import BrandMark, { NICK_MAX, brandScriptFont } from "./BrandMark";
 import type { CardItem } from "@/hooks/useImageUpload";
 
@@ -81,6 +82,24 @@ const STATUS_TEXT: Record<HandStatus, string> = {
   error: "手势不可用",
 };
 
+/** 姿态 → 预览角标文案（NONE 显示 idle） */
+const POSE_LABEL: Record<HandPose, string> = {
+  OPEN: "palm",
+  FIST: "fist",
+  POINT: "point",
+  OTHER: "—",
+  NONE: "idle",
+};
+
+/** 预览里高亮的 5 个指尖与对应的手指名 */
+const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
+  [4, "thumb"],
+  [8, "index"],
+  [12, "middle"],
+  [16, "ring"],
+  [20, "pinky"],
+];
+
 export default function GestureOverlay({
   bus,
   cards,
@@ -93,7 +112,7 @@ export default function GestureOverlay({
   const [status, setStatus] = useState<HandStatus>(bus.status);
   const [message, setMessage] = useState(bus.message);
   const [handPresent, setHandPresent] = useState(false);
-  const [pinching, setPinching] = useState(false);
+  const [pose, setPose] = useState<HandPose>("NONE");
   /** 昵称（可为空串）；null 表示还没读到（SSR 兜底） */
   const [nickname, setNickname] = useState<string | null>(readNickname);
   const [askName, setAskName] = useState<boolean>(shouldAskName);
@@ -189,11 +208,7 @@ export default function GestureOverlay({
         const next = bus.handPresentRef.current;
         return prev === next ? prev : next;
       });
-      setPinching((prev) =>
-        prev === bus.pinchRef.current.active
-          ? prev
-          : bus.pinchRef.current.active,
-      );
+      setPose((prev) => (prev === bus.pose ? prev : bus.pose));
     }, 320);
     return () => window.clearInterval(id);
   }, [bus]);
@@ -263,15 +278,16 @@ export default function GestureOverlay({
         ctx.fill();
       }
 
-      // 捏合连线
-      ctx.beginPath();
-      ctx.moveTo(px(lm[4]), py(lm[4]));
-      ctx.lineTo(px(lm[8]), py(lm[8]));
-      ctx.strokeStyle = bus.pinchRef.current.active
-        ? "rgba(245, 197, 66, 0.95)"
-        : "rgba(255,255,255,0.28)";
-      ctx.lineWidth = bus.pinchRef.current.active ? 2 : 1;
-      ctx.stroke();
+      // 五指指尖按伸直 / 弯曲着色：伸直的指头亮金，弯曲的暗灰
+      for (const [index, name] of FINGERTIPS) {
+        const point = lm[index];
+        if (!point) continue;
+        const extended = bus.fingerPhases[name] === "extended";
+        ctx.beginPath();
+        ctx.arc(px(point), py(point), extended ? 4.2 : 2.4, 0, Math.PI * 2);
+        ctx.fillStyle = extended ? "#F5C542" : "rgba(255,255,255,0.35)";
+        ctx.fill();
+      }
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
@@ -367,7 +383,7 @@ export default function GestureOverlay({
                 <span
                   className={`h-1 w-1 rounded-full ${handPresent ? "bg-gold" : "bg-white/30"}`}
                 />
-                {pinching ? "pinch" : handPresent ? "hand" : "idle"}
+                {handPresent ? POSE_LABEL[pose] : "idle"}
               </div>
               <button
                 type="button"
@@ -588,10 +604,10 @@ export default function GestureOverlay({
 
             {/* 玩法 */}
             <ul className="mt-5 list-disc space-y-1.5 border-t border-white/10 pl-[18px] pt-5 text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
-              <li>捏合手指：照片聚成水平画廊，并自动轮播</li>
-              <li>松开手指：照片回到圣诞树四周</li>
-              <li>食指悬停某张照片 0.7 秒：放大查看</li>
-              <li>再捏合一次：退出聚焦，回到画廊</li>
+              <li>张开五指：照片回到圣诞树四周，场景恢复自转</li>
+              <li>握拳：照片聚成水平画廊，并自动轮播</li>
+              <li>只伸出食指悬停某张照片 0.7 秒：放大查看</li>
+              <li>张开手掌（回树）或握拳（回画廊）：退出聚焦</li>
             </ul>
 
             <p className="mt-3 text-[11px] leading-[1.8] text-white/28">
