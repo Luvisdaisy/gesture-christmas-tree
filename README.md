@@ -85,7 +85,7 @@ lib/
 | 通道 | 来源 | 用途 |
 | --- | --- | --- |
 | `pose {pose, fingers, straightness}` | 21 点关键点 → 五指伸直 / 弯曲 → 姿态分类（已去抖） | 树 / 画廊 / 瞄准 |
-| `aimRef {x, y}` | landmark 8（食指指尖）转 NDC | 照片瞄准 |
+| `aimRef {x, y}` | landmark 8（食指指尖）转屏幕 NDC，**已按前置摄像头做水平镜像** | 照片瞄准 |
 
 ### 手指伸直度：弦长 / 骨链长
 

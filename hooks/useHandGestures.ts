@@ -57,6 +57,11 @@ export type HandStatus = "idle" | "loading" | "running" | "denied" | "error";
 
 export type Landmark = { x: number; y: number; z: number };
 
+/**
+ * 瞄准通道：**屏幕空间 NDC**（-1 左/下，+1 右/上），已按前置摄像头做水平镜像。
+ * 与 PhotoCards 里 `vector.project(camera)` 得到的 NDC 是同一个坐标系——
+ * 也就是"用户在镜像预览里看到的方向"。
+ */
 export type AimChannel = { x: number; y: number };
 
 /** 没有手 / 还没结论时的逐指占位值 */
@@ -308,10 +313,14 @@ export function useHandGestures(bus: GestureBus) {
     bus.lastSeenAt = now;
 
     /* ---------------- 通道 2：食指指尖 NDC（仅瞄准） ---------------- */
-    // 必须用归一化图像坐标（worldLandmarks 是米制，不能投到屏幕）
+    // 必须用归一化图像坐标（worldLandmarks 是米制，不能投到屏幕）。
+    //
+    // 水平方向要镜像：前置摄像头拍的是"别人看你"的画面，你的右手落在图像左侧；
+    // 而预览窗是 scaleX(-1) 镜像的（骨架也用 (1 - x) 对齐），用户的心理模型是照镜子。
+    // 若直接用 tip.x，就会"手往右、瞄准点往左"。竖直方向本来就是"上为正"，无需翻转。
     const tip = hand[INDEX_TIP];
-    bus.aimRef.current.x = clamp(tip.x * 2 - 1, -1.5, 1.5);
-    bus.aimRef.current.y = clamp(-(tip.y * 2 - 1), -1.5, 1.5);
+    bus.aimRef.current.x = clamp(1 - tip.x * 2, -1.5, 1.5);
+    bus.aimRef.current.y = clamp(1 - tip.y * 2, -1.5, 1.5);
   }, [bus]);
 
   /* ------------------------------ start ----------------------------- */
