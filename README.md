@@ -147,7 +147,7 @@ x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
 
 ### 聚焦
 
-NDC 距离 < 0.12 且持续 700ms（有手、未捏合）才聚焦：放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：捏合一次（若仍在捏合则回画廊，否则回环绕），或手离开 1.5s。退出后食指必须先离开照片，才会再次允许聚焦。
+指尖落在卡片的**投影矩形**内、且持续 700ms（有手、未捏合）才聚焦；多张卡片在屏幕上重叠时取**离相机最近**的那张（即视觉上没被遮住的那张），深度接近同一层（画廊里全部同深）则回退到离指尖最近。命中区域按卡片实时投影尺寸计算，因此近处大卡与远处小卡的灵敏度一致。聚焦后放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：捏合一次（若仍在捏合则回画廊，否则回环绕），或手离开 1.5s。退出后食指必须先离开照片，才会再次允许聚焦。
 
 ## 性能与降级
 
@@ -239,6 +239,6 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | `RING_R_MIN` / `RING_R_MAX` / `RING_WIDEST_Y` | 环绕半径与最宽高度 |
 | `CARD_Y_MIN` / `CARD_Y_MAX` / `TWO_RING_THRESHOLD` | 高度范围与分圈阈值 |
 | `FOCUS_DISTANCE` / `FOCUS_SCALE_MAX` / `DIM_OPACITY` | 聚焦距离、倍率、压暗 |
-| `AIM_RADIUS` / `AIM_DWELL_MS` / `FOCUS_LOST_MS` | 瞄准命中与驻留 |
+| `AIM_HIT_PADDING` / `AIM_DEPTH_TIE` / `AIM_DWELL_MS` / `FOCUS_LOST_MS` | 瞄准命中、深度平局与驻留 |
 | `LAMBDA_CARD` / `LAMBDA_GALLERY` / `LAMBDA_SPIN` | 三档阻尼 |
 | `TEXTURE_HIGH` / `TEXTURE_LOW` / `TEXTURE_DOWNGRADE_COUNT` | 纹理分辨率与降级阈值 |

@@ -91,8 +91,19 @@ export const FOCUS_SCALE_MAX = 2.4;
 export const DIM_OPACITY = 0.12;
 /** 无手超过 1.5s 退出聚焦 */
 export const FOCUS_LOST_MS = 1500;
-/** 瞄准：NDC 半径 0.12，驻留 700ms */
-export const AIM_RADIUS = 0.12;
+/**
+ * 瞄准：命中判定 = 指尖落在卡片「投影矩形」内（不再用固定的 NDC 半径）。
+ * 半径固定时，同一个手势在近处大卡与远处小卡上的灵敏度相差约 3 倍，
+ * 改为按卡片实时投影尺寸判定后与远近无关。
+ */
+/** 卡片投影矩形外扩比例，留一点边缘容错 */
+export const AIM_HIT_PADDING = 1.08;
+/**
+ * 深度平局阈值（世界单位）：两张卡片的相机距离差小于该值时，视为同一层
+ * （画廊模式下全部卡片 z 相同，必然平局），此时回退到"离指尖最近"。
+ */
+export const AIM_DEPTH_TIE = 0.6;
+/** 驻留 700ms 进入聚焦 */
 export const AIM_DWELL_MS = 700;
 
 /** 纹理分辨率：卡片数 > 12 时降到 768×512，省显存 */

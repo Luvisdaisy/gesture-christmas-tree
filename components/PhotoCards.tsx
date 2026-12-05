@@ -21,8 +21,9 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
 import {
+  AIM_DEPTH_TIE,
   AIM_DWELL_MS,
-  AIM_RADIUS,
+  AIM_HIT_PADDING,
   CARD_H,
   CARD_W,
   CARD_Y_MAX,
@@ -303,10 +304,14 @@ export default function PhotoCards({ urls, bus }: Props) {
     const aspect = (camera as THREE.PerspectiveCamera).aspect || 1;
     const layoutScale = clamp(aspect / 1.45, 0.5, 1);
     const scaledSpacing = spacing * layoutScale;
+    /** 透视投影的纵向半视场正切：世界尺寸 ↔ NDC 尺寸的换算因子 */
+    const tanHalfFov = Math.tan(
+      (((camera as THREE.PerspectiveCamera).fov ?? 50) * Math.PI) / 360,
+    );
 
     const camDist = Math.max(1, camera.position.distanceTo(galleryCentre));
-    const visH = 2 * Math.tan((((camera as THREE.PerspectiveCamera).fov ?? 50) * Math.PI) / 360) * camDist;
-    const visW = visH * ((camera as THREE.PerspectiveCamera).aspect || 1);
+    const visH = 2 * tanHalfFov * camDist;
+    const visW = visH * aspect;
     const totalWidth = Math.max(total * scaledSpacing, visW * GALLERY_MIN_SPAN_RATIO);
     const halfWidth = totalWidth / 2;
 
@@ -341,7 +346,9 @@ export default function PhotoCards({ urls, bus }: Props) {
 
     /* ---------------- 第一遍：布局坐标 + 瞄准候选 ---------------- */
     const scanning = !focusedNow && handPresent && !pinch.active;
+    /** 命中候选里"离相机最近"的那张（深度），不是离指尖最近的那张 */
     let bestId: string | null = null;
+    let bestDepth = Infinity;
     let bestDist = Infinity;
 
     for (let i = 0; i < total; i++) {
@@ -369,12 +376,38 @@ export default function PhotoCards({ urls, bus }: Props) {
       buf.z[i] = z;
 
       // 投影：瞄准判定 + 边缘羽化都用这一份 NDC
+      // 深度必须在 project 之前取：project 会就地覆盖掉世界坐标
+      const rx = x - camera.position.x;
+      const ry = y - camera.position.y;
+      const rz = z - camera.position.z;
+      /** 与相机的欧氏距离：用于"最前方"排序（卡片尺寸一致，等价于投影大小） */
+      const camDepth = Math.hypot(rx, ry, rz);
+      /** 沿视线的深度（相机前为正）：换算投影尺度用它，而不是欧氏距离 */
+      const viewDepth = rx * forward.x + ry * forward.y + rz * forward.z;
       tmp.set(x, y, z).project(camera);
-      if (scanning) {
-        const dist = Math.hypot(aim.x - tmp.x, aim.y - tmp.y);
-        if (dist < AIM_RADIUS && dist < bestDist) {
-          bestDist = dist;
-          bestId = urls[i];
+
+      if (scanning && viewDepth > 0.01) {
+        // billboard 卡片的投影必然是屏幕轴对齐矩形 → 用半宽/半高做精确命中，
+        // 而不是一个固定的 NDC 半径（那会让近处大卡"一点就中"、远处小卡"怎么指都不中"）。
+        const ndcHalfW =
+          (CARD_W * layoutScale * 0.5 * AIM_HIT_PADDING) /
+          (viewDepth * tanHalfFov * aspect);
+        const ndcHalfH =
+          (CARD_H * layoutScale * 0.5 * AIM_HIT_PADDING) /
+          (viewDepth * tanHalfFov);
+
+        const offX = Math.abs(aim.x - tmp.x);
+        const offY = Math.abs(aim.y - tmp.y);
+        if (offX <= ndcHalfW && offY <= ndcHalfH) {
+          const dist = Math.hypot(offX, offY);
+          // 多个候选重叠（前后排卡片投影相交）时取离相机最近的，
+          // 即"视觉上没被遮住的那张"；深度接近同一层则回退到离指尖最近。
+          const tie = bestId !== null && Math.abs(camDepth - bestDepth) <= AIM_DEPTH_TIE;
+          if (bestId === null || camDepth < bestDepth - AIM_DEPTH_TIE || (tie && dist < bestDist)) {
+            bestDepth = camDepth;
+            bestDist = dist;
+            bestId = urls[i];
+          }
         }
       }
       // 屏幕外侧 15%（|ndc.x| 0.7→1.0）线性淡出到 0.15
