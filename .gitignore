@@ -30,3 +30,6 @@ yarn-error.log*
 
 # WorkBuddy 本地工作数据（不进公开仓库）
 .workbuddy/
+
+# 备用构建产物（dev 与 build 并行时用）
+.next-build/

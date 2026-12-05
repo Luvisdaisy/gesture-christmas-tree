@@ -42,11 +42,26 @@ function shouldAskName(): boolean {
 }
 
 const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 4],
+  [0, 5],
+  [5, 6],
+  [6, 7],
+  [7, 8],
+  [5, 9],
+  [9, 10],
+  [10, 11],
+  [11, 12],
+  [9, 13],
+  [13, 14],
+  [14, 15],
+  [15, 16],
+  [13, 17],
+  [17, 18],
+  [18, 19],
+  [19, 20],
   [0, 17],
 ];
 
@@ -73,7 +88,7 @@ export default function GestureOverlay({
   onRemoveCard,
   onClearCards,
 }: Props) {
-  const [showGuide, setShowGuide] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showCam, setShowCam] = useState(false);
   const [status, setStatus] = useState<HandStatus>(bus.status);
   const [message, setMessage] = useState(bus.message);
@@ -114,24 +129,56 @@ export default function GestureOverlay({
     [saveNickname],
   );
 
-  /* ---------------- 首次引导（等昵称填完再弹） ---------------- */
+  /* ---------------- 设置卡：首次自动弹一次（等昵称填完再弹） ---------------- */
   useEffect(() => {
     if (askName) return;
     if (typeof window === "undefined") return;
     if (localStorage.getItem(GUIDE_KEY)) return;
-    const t = window.setTimeout(() => setShowGuide(true), 900);
+    const t = window.setTimeout(() => setShowSettings(true), 900);
     return () => window.clearTimeout(t);
   }, [askName]);
 
-  const dismissGuide = useCallback((enableCamera: boolean) => {
-    setShowGuide(false);
+  /* 打开设置卡时，把昵称输入框同步成当前值 */
+  useEffect(() => {
+    if (!showSettings) return;
+    setNameDraft(nickname ?? "");
+  }, [showSettings, nickname]);
+
+  /** 关掉设置卡（点外部 / 按 Esc / 保存后 / 底部按钮都走这里），顺手记下"已看过" */
+  const closeSettings = useCallback(() => {
+    setShowSettings(false);
     try {
       localStorage.setItem(GUIDE_KEY, "1");
     } catch {
       /* 隐私模式下忽略 */
     }
-    if (enableCamera) void bus.start();
-  }, [bus]);
+  }, []);
+
+  const dismissSettings = useCallback(
+    (enableCamera: boolean) => {
+      closeSettings();
+      if (enableCamera) void bus.start();
+    },
+    [bus, closeSettings],
+  );
+
+  /** 电脑端 Esc 关闭设置卡 */
+  useEffect(() => {
+    if (!showSettings) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      closeSettings();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showSettings, closeSettings]);
+
+  /** 设置卡里保存昵称（空串也算有效值：等于"不要昵称"），保存后直接关卡片 */
+  const saveNameFromSettings = useCallback(() => {
+    saveNickname(nameDraft);
+    closeSettings();
+  }, [nameDraft, saveNickname, closeSettings]);
 
   /* ---------------- 低频同步 bus 状态 ---------------- */
   useEffect(() => {
@@ -143,7 +190,9 @@ export default function GestureOverlay({
         return prev === next ? prev : next;
       });
       setPinching((prev) =>
-        prev === bus.pinchRef.current.active ? prev : bus.pinchRef.current.active,
+        prev === bus.pinchRef.current.active
+          ? prev
+          : bus.pinchRef.current.active,
       );
     }, 320);
     return () => window.clearInterval(id);
@@ -179,7 +228,10 @@ export default function GestureOverlay({
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = box.clientWidth;
       const h = box.clientHeight;
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      if (
+        canvas.width !== Math.round(w * dpr) ||
+        canvas.height !== Math.round(h * dpr)
+      ) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
       }
@@ -254,7 +306,6 @@ export default function GestureOverlay({
       <div className="pointer-events-none absolute inset-0 z-20 select-none">
         <BrandMark name={nickname ?? ""} onSave={saveNickname} />
 
-
         {/* ---------------- 右上：工具栏 ---------------- */}
         <div
           className="pointer-events-auto absolute right-5 top-5 flex items-center gap-2 md:right-7 md:top-7"
@@ -281,8 +332,8 @@ export default function GestureOverlay({
             <PlusIcon />
           </IconButton>
 
-          <IconButton label="手势说明" onClick={() => setShowGuide(true)}>
-            <HelpIcon />
+          <IconButton label="设置" onClick={() => setShowSettings(true)}>
+            <GearIcon />
           </IconButton>
 
           <input
@@ -303,7 +354,10 @@ export default function GestureOverlay({
           >
             <div className="relative h-[168px] w-full bg-black">
               <div ref={camBox} className="absolute inset-0" />
-              <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+              <canvas
+                ref={canvasRef}
+                className="absolute inset-0 h-full w-full"
+              />
               {status !== "running" && (
                 <div className="absolute inset-0 flex items-center justify-center text-[11px] text-white/45">
                   {STATUS_TEXT[status]}
@@ -321,7 +375,13 @@ export default function GestureOverlay({
                 aria-label="隐藏预览"
                 className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white/60 transition hover:text-white"
               >
-                <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3 w-3"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                >
                   <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
                 </svg>
               </button>
@@ -437,6 +497,7 @@ export default function GestureOverlay({
             </h2>
             <p className="mt-1.5 text-[11px] leading-[1.7] text-white/35">
               会显示在左上角，最多 12 个字符，也可以留空。
+              留空后仍可在右上角「设置」里随时添加或修改。
             </p>
 
             <input
@@ -471,46 +532,99 @@ export default function GestureOverlay({
         </div>
       )}
 
-      {/* ---------------- 首次手势引导 ---------------- */}
-      {showGuide && (
+      {/* ---------------- 设置卡：昵称 + 玩法（首次进入自动弹一次）
+          关闭方式：点外部 / 电脑端 Esc / 保存后自动关 / 底部按钮 ---------------- */}
+      {showSettings && (
         <div
           className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 px-5 backdrop-blur-[6px] animate-fade-in"
           onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            // 只有点在自己（遮罩）上才关；点卡片内部由下面的 onClick 截住
+            if (e.target === e.currentTarget) closeSettings();
+          }}
         >
-          <div className="w-full max-w-[420px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/85 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]">
+          <div
+            className="w-full max-w-[420px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/85 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <p className="text-[10px] uppercase tracking-[0.4em] text-gold/55">
-              how to play
+              settings
             </p>
             <h2 className="mt-3 text-[19px] font-light tracking-[0.06em] text-white/90">
-              捏一下，把照片铺开
+              设置
             </h2>
 
-            <ul className="mt-5 list-disc space-y-1.5 pl-[18px] text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
+            {/* 昵称 */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveNameFromSettings();
+              }}
+              className="mt-5"
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  value={nameDraft}
+                  maxLength={NICK_MAX}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder="昵称（可留空）"
+                  aria-label="昵称"
+                  className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-[14px] text-white/90 outline-none transition placeholder:text-white/25 focus:border-gold/50"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 rounded-full border border-gold/40 bg-gold/10 px-3.5 py-2.5 text-[11px] tracking-[0.08em] text-gold/85 transition hover:border-gold/70 hover:bg-gold/20"
+                >
+                  保存
+                </button>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between text-[10px] text-white/25">
+                <span>留空则左上角不显示昵称</span>
+                <span className="tabular-nums">
+                  {nameDraft.length}/{NICK_MAX}
+                </span>
+              </div>
+            </form>
+
+            {/* 玩法 */}
+            <ul className="mt-5 list-disc space-y-1.5 border-t border-white/10 pl-[18px] pt-5 text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
               <li>捏合手指：照片聚成水平画廊，并自动轮播</li>
               <li>松开手指：照片回到圣诞树四周</li>
               <li>食指悬停某张照片 0.7 秒：放大查看</li>
               <li>再捏合一次：退出聚焦，回到画廊</li>
             </ul>
 
-            <p className="mt-4 text-[11px] leading-[1.8] text-white/28">
+            <p className="mt-3 text-[11px] leading-[1.8] text-white/28">
               摄像头画面默认不显示，只在本机推理，不上传任何数据。
             </p>
 
-            <div className="mt-7 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => dismissGuide(true)}
-                className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
-              >
-                开启手势控制
-              </button>
-              <button
-                type="button"
-                onClick={() => dismissGuide(false)}
-                className="rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
-              >
-                先看看
-              </button>
+            <div className="mt-6 flex items-center gap-3">
+              {status === "running" ? (
+                <button
+                  type="button"
+                  onClick={() => dismissSettings(false)}
+                  className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
+                >
+                  完成
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => dismissSettings(true)}
+                    className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
+                  >
+                    开启手势控制
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dismissSettings(false)}
+                    className="rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
+                  >
+                    先看看
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -553,7 +667,13 @@ function IconButton({
 
 function CameraIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth="1.6">
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[15px] w-[15px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+    >
       <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.2a2 2 0 0 0 1.7-1l.35-.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.35.4l.35.6a2 2 0 0 0 1.7 1h1.2A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-8Z" />
       <circle cx="12" cy="12.5" r="3.4" />
     </svg>
@@ -562,18 +682,31 @@ function CameraIcon() {
 
 function PlusIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth="1.7">
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[15px] w-[15px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+    >
       <path d="M12 5v14M5 12h14" strokeLinecap="round" />
     </svg>
   );
 }
 
-function HelpIcon() {
+function GearIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="currentColor" strokeWidth="1.6">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M9.6 9.4a2.5 2.5 0 0 1 4.7 1c0 1.7-2.3 2-2.3 3.6" strokeLinecap="round" />
-      <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[15px] w-[15px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
     </svg>
   );
 }

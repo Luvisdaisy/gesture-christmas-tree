@@ -5,7 +5,7 @@
 - 没有操作时场景也在自转，而且**速度随图片数量自适应**：1 张时约 9 秒一圈，12 张时约 52 秒一圈，0 张固定 31 秒一圈；画廊滚动则相反——**图片越多滚得越快**（2 张 1.6 单位/秒 → 12 张 3.2 单位/秒）。数量变化时速度用 λ=1.5 阻尼过渡，约 2 秒完成，不会跳速。
 - 纯浏览器端计算：手势推理（MediaPipe HandLandmarker）、自转、画廊滚动、纹理合成全部在本机完成，没有服务端计算，也不上传任何画面。
 - 摄像头画面默认完全不可见，只在主动点开右上角相机按钮时才出现预览（带关键点骨架）。
-- 左上角是品牌区：一行花字 `Merry Christmas`（主标题，字号最大）+ 下方一行白色昵称（副标题，字号更小）。两行都用 Google 字体并由 `next/font` 构建期自托管：花字 Great Vibes，昵称 Noto Sans SC——中英文同一字族，不依赖访问者本机装了什么字体。首次进入会要求填昵称（最多 12 个字符，可留空），localStorage 持久化，不设任何默认名。
+- 左上角是品牌区：一行花字 `Merry Christmas`（主标题，字号最大）+ 下方一行白色昵称（副标题，字号更小）。两行只用本地字体文件（`app/fonts/`，`next/font/local` 构建期自托管，SIL OFL）：花字 Lugrasimo，昵称 ZCOOL KuaiLe（站酷快乐体，中英文同一字族）——不依赖访问者本机装了什么字体，构建时也不需要联网。首次进入会要求填昵称（最多 12 个字符，可留空），localStorage 持久化，不设任何默认名。
 
 
 | 环绕模式 | 画廊模式 |
@@ -29,18 +29,28 @@
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm run build    # 生产构建
+npm run build    # 生产构建（会重写 .next/）
 npm start        # 本地跑生产包
 ```
 
-首次打开会看到手势引导浮层。点「开启手势控制」→ 允许摄像头 → 手势生效。没有摄像头也能用鼠标拖拽旋转。
+> ⚠️ `next build` 会整个重写 `.next/`，**dev 正在跑的时候别直接 build**，否则运行中的 dev 服务 chunk 映射会错乱，浏览器报 `__webpack_modules__[moduleId] is not a function`（热更新全挂）。真要在 dev 打开时构建，产物换个目录：
+>
+> ```bash
+> NEXT_DIST_DIR=.next-build npm run build
+> ```
+>
+> 已经中招了就 `rm -rf .next` 再重启 dev。
+>
+> 另外在 WorkBuddy 自带的终端里跑 dev/build，需要 `env -u NODE_OPTIONS npm run dev`：注入的 fs shim 会在 `mkdir .next/static/development` 时抛 EIO。
+
+首次打开会先要求留一个昵称（可留空），随后自动弹出「设置」卡：上半部分改昵称，下半部分是玩法说明。点「开启手势控制」→ 允许摄像头 → 手势生效。没有摄像头也能用鼠标拖拽旋转。
 
 其他操作：
 
 - **上传照片**（左下角按钮、右上角 `+`，或直接把图片拖进窗口）：支持多选，最多 12 张；已上传的缩略图在左下角，悬停可单张移除，旁边可一键清空。
 - **右上角相机图标**：呼出/隐藏摄像头预览（含 21 点骨架与捏合连线），预览面板里可以彻底关闭摄像头。
-- **右上角 `?`**：重新打开手势说明。
-- **左上角昵称**：点一下即可编辑（回车/失焦保存，Esc 取消）；留空时只显示一个虚线 `+` 入口，刷新后不再重复询问。
+- **右上角齿轮**：随时打开「设置」卡——改昵称、看手势玩法。保存昵称后卡片自动关闭；点卡片外部、或电脑端按 `Esc` 也能关。
+- **左上角昵称**：填了就点一下可就地改（回车/失焦保存，Esc 取消）；留空时这块什么都不显示（没有占位符、没有 `+`），要填就去右上角齿轮。
 
 ## 目录结构
 
@@ -48,6 +58,7 @@ npm start        # 本地跑生产包
 app/
   page.tsx                  # CSR 挂载 <ChristmasTreeScene />
   layout.tsx / globals.css
+  fonts/                    # 品牌区专用本地字体（woff2 + OFL 许可证），next/font/local 自托管
 components/
   ChristmasTreeScene.tsx    # <Canvas>、相机、SceneMotion（状态机/自转）、Bloom、LOD 降级、HUD 装配
   ParticleTree.tsx          # 45k 粒子 + 自定义 ShaderMaterial（uScatter / uDim）
@@ -198,7 +209,7 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | 5 | 松开 → 回环绕、粒子聚回、自转 1s 内恢复 | `galleryBlend` + `LAMBDA_SPIN` |
 | 6 | 悬停 0.7s 放大、其余变暗、树降亮；捏合退出 | `PhotoCards` 命中计时 + `uDim` |
 | 7 | 聚焦/画廊期间不自转 | `spinTargetFor` 返回 0 |
-| 8 | 摄像头默认不可见 + 首次引导（V3 文案） | `HandTracker`（零 DOM）+ `GestureOverlay` |
+| 8 | 摄像头默认不可见 + 首次自动弹设置卡（玩法 + 昵称） | `HandTracker`（零 DOM）+ `GestureOverlay` |
 | 9 | 6 张分两圈；2 张不克隆 | `TWO_RING_THRESHOLD` + `totalWidth` 取 max |
 | 10 | build 通过 / Vercel 无 50MB / 移动端不崩 / 降级不突变 | 动态 import + CDN WASM + `isMobileEnv()` + `drawRange` |
 | 11 | 0 张：自转 0.2，捏合只散粒子、不进画廊 | `getSpinTarget(0)` + 状态机 `photoCount >= 1` |
@@ -208,9 +219,10 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | 15 | 12 张：自转 0.12、画廊 3.20 | 同上，clamp 到 FAST |
 | 16 | 6 张删到 3 张：速度 2 秒内平滑加快 | 阻尼，无跳变 |
 | 17 | 只改两个常量对象即可调参 | `lib/constants.ts` |
-| 18 | 左上角品牌区：花字主标题 + 白色昵称副标题（Noto Sans SC，中英同族），无默认名 | `BrandMark.tsx`（`brandScriptFont` / `brandNameFont`）+ `.brand-script` / `.brand-name` |
+| 18 | 左上角品牌区：花字主标题（Lugrasimo）+ 白色昵称副标题（ZCOOL KuaiLe，中英同族），无默认名 | `BrandMark.tsx`（`brandScriptFont` / `brandNameFont`）+ `app/fonts/` + `.brand-script` / `.brand-name` |
 | 19 | tab 标题固定 `ChristmasTree` | `app/layout.tsx` metadata |
-| 19b | 首次进入要求填昵称（≤12 字，可留空） | `GestureOverlay` 昵称弹层 + `readNickname` / `shouldAskName` |
+| 19b | 首次进入要求填昵称（≤12 字，可留空），提示留空后可在设置卡改 | `GestureOverlay` 昵称弹层 + `readNickname` / `shouldAskName` |
+| 19c | 右上角齿轮 → 设置卡：改昵称 + 玩法说明；昵称为空时品牌区不渲染任何占位 | `GestureOverlay` 设置卡（`showSettings` / `saveNameFromSettings`）+ `BrandMark`（空值返回 `null`） |
 | 20 | HowToPlay 无任何示意图 | `GestureOverlay` 纯文本 |
 | 21 | 每次进入画廊从初始位置开始 | `isGalleryEntry` 边沿重置 |
 | 22 | 重置只发生一次，滚动中不跳回 | 同上，`prevState` 边沿判定 |

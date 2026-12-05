@@ -6,32 +6,40 @@
  * 左上角品牌区：花字 "Merry Christmas" + 昵称（可编辑、可留空）。
  *
  * - 层级：花字是主标题（字号最大），昵称是副标题（白色、字号明显更小）。
- * - 字体：两行都用 Google 字体（next/font 构建期自托管，不依赖本机字体）。
- *   花字 Great Vibes；昵称 Noto Sans SC —— 中英文同一字族，中英文混排也不会出现
- *   「中文黑体 + 英文手写体」的割裂感。
- * - 未填昵称时不显示任何默认名，只给一个虚线 "+" 入口。
+ * - 字体：只作用于这块 UI，用本地字体文件（next/font/local，构建期自托管）：
+ *   花字 Lugrasimo；昵称 ZCOOL KuaiLe（站酷快乐体，中英文同一字族）。
+ *   两者均为 SIL OFL 授权，许可证放在 app/fonts/ 下。
+ *   注意：不再用 next/font/google —— 构建期不需要联网抓 Google Fonts。
+ * - 未填昵称时不显示任何东西（没有占位、没有 "+"），昵称改到右上角「设置」里维护；
+ *   有昵称时点一下仍可就地改。
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Great_Vibes, Noto_Sans_SC } from "next/font/google";
+import localFont from "next/font/local";
 
-/** 供昵称弹层复用，避免重复注册字体 */
-export const brandScriptFont = Great_Vibes({
-  subsets: ["latin"],
+/** 花字 "Merry Christmas"：Lugrasimo（手写感花体，只覆盖拉丁字母） */
+export const brandScriptFont = localFont({
+  src: "../app/fonts/Lugrasimo-Regular.woff2",
   weight: "400",
+  style: "normal",
   display: "swap",
+  preload: true,
+  fallback: ["system-ui", "sans-serif"],
 });
 
 /**
- * 昵称字体：Noto Sans SC（Google 官方中文黑体，中英文同一字族）
- * - CJK 会被 Google 拆成 100+ 个 unicode-range 分片；浏览器只请求命中字符的那几片，
- *   整个字族在产物里约 2.5MB，单个昵称实际只拉几十 KB。
- * - subsets 只声明 latin：中文分片靠 unicode-range 按需加载，不做预加载。
+ * 昵称字体：ZCOOL KuaiLe（站酷快乐体）
+ * - 中英文同一字族，中文昵称不会掉回系统黑体。
+ * - 单文件 851KB（7053 字形，无 unicode-range 分片），所以不预加载：
+ *   只有真的渲染了昵称文字才会去取，空昵称不发请求。
  */
-export const brandNameFont = Noto_Sans_SC({
-  subsets: ["latin"],
+export const brandNameFont = localFont({
+  src: "../app/fonts/ZCOOLKuaiLe-Regular.woff2",
   weight: "400",
+  style: "normal",
   display: "swap",
+  preload: false,
+  fallback: ["PingFang SC", "Microsoft YaHei", "system-ui", "sans-serif"],
 });
 
 /** 昵称最大长度 */
@@ -114,18 +122,8 @@ export default function BrandMark({ name, onSave }: Props) {
             {name}
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setDraft("");
-              setEditing(true);
-            }}
-            aria-label="添加昵称"
-            title="添加昵称"
-            className="brand-add flex h-10 w-10 items-center justify-center rounded-full border border-dashed border-gold/30 text-[20px] leading-none text-gold/45 transition hover:border-gold/60 hover:text-gold/80"
-          >
-            +
-          </button>
+          /* 昵称为空：什么都不显示（不留占位、不显示 "+"），改到右上角「设置」里填 */
+          null
         )}
       </div>
     </div>
