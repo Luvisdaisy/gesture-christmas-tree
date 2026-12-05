@@ -12,14 +12,12 @@
  *    与 R3F 的 useFrame 完全分离；渲染循环只读 ref，不做推理。
  * 3. 通道全部写进"ref 语义"的 bus：不 setState，不触发重渲染。
  *
- *   poseRef   { pose, fingers, straightness }  五指姿态 → 树 / 画廊 / 瞄准
- *   aimRef    { x, y }                         食指指尖 NDC → 卡片瞄准
+ *   pose      { pose, fingers, straightness }  五指姿态 → 树 / 画廊 / 聚焦
+ *   （V5 起不再有瞄准通道：POINT 直接聚焦离屏幕最近的那张照片）
  */
 
 import { useCallback, useEffect, useRef } from "react";
-import { clamp } from "@/lib/gestureMath";
 import {
-  INDEX_TIP,
   createPoseDetector,
   palmSize,
   type FingerName,
@@ -48,7 +46,7 @@ const INFER_INTERVAL_MS = 60;
 const VIDEO_W = 640;
 const VIDEO_H = 480;
 
-/** landmark 索引用 lib/fingerPose 里的常量（INDEX_TIP 等），这里不再重复定义 */
+/** landmark 索引统一在 lib/fingerPose 里定义（FINGER_CHAINS / WRIST 等），这里不重复 */
 
 const HIDDEN_VIDEO_STYLE =
   "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
@@ -56,13 +54,6 @@ const HIDDEN_VIDEO_STYLE =
 export type HandStatus = "idle" | "loading" | "running" | "denied" | "error";
 
 export type Landmark = { x: number; y: number; z: number };
-
-/**
- * 瞄准通道：**屏幕空间 NDC**（-1 左/下，+1 右/上），已按前置摄像头做水平镜像。
- * 与 PhotoCards 里 `vector.project(camera)` 得到的 NDC 是同一个坐标系——
- * 也就是"用户在镜像预览里看到的方向"。
- */
-export type AimChannel = { x: number; y: number };
 
 /** 没有手 / 还没结论时的逐指占位值 */
 const NO_PHASES: Record<FingerName, FingerPhase> = {
@@ -82,21 +73,19 @@ const NO_STRAIGHTNESS: Record<FingerName, number> = {
 
 /**
  * 手势总线：一个稳定的可变对象，充当"跨组件 ref"。
- * - useHandGestures 写入姿态 / 瞄准通道
- * - PhotoCards 写入 aimHit / focusActive
+ * - useHandGestures 写入姿态
+ * - PhotoCards 写入 focusActive
  * - SceneMotion 写入 rotation / scatter / uDim
  * - 渲染组件每帧只读，不 setState
  */
 export type GestureBus = {
-  /** 通道 1：五指姿态（已去抖）→ 张掌=树 / 握拳=画廊 / 仅食指=瞄准 */
+  /** 五指姿态（已去抖）→ 张掌=树 / 握拳=画廊 / 仅食指=聚焦最近那张 */
   pose: HandPose;
   /** 逐指状态（已去抖），HUD 与调试用 */
   fingerPhases: Record<FingerName, FingerPhase>;
   /** 逐指伸直度 0..1，阈值调参用 */
   fingerStraightness: Record<FingerName, number>;
 
-  /** 通道 2：食指指尖 NDC，仅用于瞄准 */
-  aimRef: { current: AimChannel };
   handPresentRef: { current: boolean };
 
   /** 最近一次检测到可信手的时间戳，用于 IDLE / 退出聚焦判定 */
@@ -119,8 +108,6 @@ export type GestureBus = {
   uDim: number;
   /** 是否处于卡片聚焦（PhotoCards 写） */
   focusActive: boolean;
-  /** 食指当前是否命中某张卡片（PhotoCards 写） */
-  aimHit: boolean;
   /** 状态机当前状态（仅用于 HUD 展示与调试） */
   gestureState: GestureState;
 
@@ -135,7 +122,6 @@ export function createGestureBus(): GestureBus {
     fingerPhases: { ...NO_PHASES },
     fingerStraightness: { ...NO_STRAIGHTNESS },
 
-    aimRef: { current: { x: 0, y: 0 } },
     handPresentRef: { current: false },
 
     lastSeenAt: 0,
@@ -152,7 +138,6 @@ export function createGestureBus(): GestureBus {
     scatterT: 1,
     uDim: 1,
     focusActive: false,
-    aimHit: false,
     gestureState: "IDLE",
 
     start: async () => {},
@@ -292,7 +277,7 @@ export function useHandGestures(bus: GestureBus) {
     const trusted =
       !!hand && score >= POSE.MIN_HAND_SCORE && palmSize(hand) >= POSE.MIN_PALM_SIZE;
 
-    /* ---------------- 通道 1：五指姿态 ---------------- */
+    /* ---------------- 通道：五指姿态 ---------------- */
     // 优先用 worldLandmarks（米制 3D）：手指指向相机时不会被透视前缩误判成弯曲
     const geometry = trusted ? (world && world.length >= 21 ? world : hand) : null;
     const frame = detectorRef.current.update(geometry);
@@ -311,16 +296,6 @@ export function useHandGestures(bus: GestureBus) {
     if (!trusted) return;
 
     bus.lastSeenAt = now;
-
-    /* ---------------- 通道 2：食指指尖 NDC（仅瞄准） ---------------- */
-    // 必须用归一化图像坐标（worldLandmarks 是米制，不能投到屏幕）。
-    //
-    // 水平方向要镜像：前置摄像头拍的是"别人看你"的画面，你的右手落在图像左侧；
-    // 而预览窗是 scaleX(-1) 镜像的（骨架也用 (1 - x) 对齐），用户的心理模型是照镜子。
-    // 若直接用 tip.x，就会"手往右、瞄准点往左"。竖直方向本来就是"上为正"，无需翻转。
-    const tip = hand[INDEX_TIP];
-    bus.aimRef.current.x = clamp(1 - tip.x * 2, -1.5, 1.5);
-    bus.aimRef.current.y = clamp(1 - tip.y * 2, -1.5, 1.5);
   }, [bus]);
 
   /* ------------------------------ start ----------------------------- */
@@ -426,7 +401,6 @@ export function useHandGestures(bus: GestureBus) {
   // 注意：pose / fingerPhases 是 bus 上的可变字段，组件要读实时值请直接读 bus，
   // 不要用这里返回的快照（它只在渲染那一刻有效）。
   return {
-    aimRef: bus.aimRef,
     handPresentRef: bus.handPresentRef,
     start,
     stop,

@@ -67,25 +67,26 @@ components/
   GestureOverlay.tsx        # 引导浮层、上传、摄像头预览、极简 HUD
   BrandMark.tsx             # 左上角品牌区（花字 + 可编辑昵称）
 hooks/
-  useHandGestures.ts        # MediaPipe 初始化 + 摄像头 + 推理循环 → 姿态 / 瞄准两路通道写 bus
+  useHandGestures.ts        # MediaPipe 初始化 + 摄像头 + 推理循环 → 五指姿态写 bus
   useImageUpload.ts         # 文件选择、objectURL 生命周期
 lib/
   constants.ts              # 自转/画廊/卡片尺寸/环绕半径/姿态阈值等全部可调参数
   treeGeometry.ts           # 45k 粒子的树形/星云坐标、颜色、尺寸
   fingerPose.ts             # 五指伸直度 → 姿态分类（OPEN/FIST/POINT）+ 三层去抖
   gestureMath.ts            # 阻尼与插值（V4 起不再有捏合检测）
-  gestureStateMachine.ts    # 纯函数状态机（FOCUSED / GALLERY / AIM / IDLE）
+  gestureStateMachine.ts    # 纯函数状态机（FOCUSED / GALLERY / IDLE）
   composePhotoTexture.ts    # 图片 → CanvasTexture（铺满 + 细白边）
 ```
 
 ## 手势与状态
 
-推理循环（rAF + 60ms 节流 ≈ 16fps）算好两路通道写进 bus 的 ref，渲染循环只读，不触发任何 re-render：
+推理循环（rAF + 60ms 节流 ≈ 16fps）算好五指姿态写进 bus 的 ref，渲染循环只读，不触发任何 re-render：
 
 | 通道 | 来源 | 用途 |
 | --- | --- | --- |
-| `pose {pose, fingers, straightness}` | 21 点关键点 → 五指伸直 / 弯曲 → 姿态分类（已去抖） | 树 / 画廊 / 瞄准 |
-| `aimRef {x, y}` | landmark 8（食指指尖）转屏幕 NDC，**已按前置摄像头做水平镜像** | 照片瞄准 |
+| `pose {pose, fingers, straightness}` | 21 点关键点 → 五指伸直 / 弯曲 → 姿态分类（已去抖） | 树 / 画廊 / 聚焦 |
+
+V5 起删掉了"指尖 NDC 瞄准 + 投影矩形命中 + 驻留"这一整套：`POINT` 不再要求指哪打哪，直接聚焦当前离屏幕最近的那张照片。
 
 ### 手指伸直度：弦长 / 骨链长
 
@@ -106,24 +107,25 @@ straightness = |指尖 − 指根| / Σ|相邻关节距离|
 | --- | --- | --- |
 | `OPEN` 张掌 | 食指 / 中指 / 无名指 / 小指 **全部伸直**（拇指不参与） | 圣诞树：`IDLE`，粒子聚回树、正常自转 |
 | `FIST` 握拳 | 食指 / 中指 / 无名指 / 小指 **全部弯曲**（拇指任意，含拇指外翘） | 画廊：`GALLERY`，照片落到水平线轮播、粒子散开、自转停 |
-| `POINT` 指向 | **仅食指伸直**，其余三指全部弯曲（拇指任意） | 瞄准：`AIM`，自转减半；指尖落在卡片投影矩形内并驻留 700ms → `FOCUSED` |
+| `POINT` 指向 | **仅食指伸直**，其余三指全部弯曲（拇指任意） | 环绕形态下聚焦**离屏幕最近**的那张照片：`FOCUSED`；姿态一离开 POINT 立刻退出 |
 | `OTHER` | 其余一切（含任何一根手指读数落在死区） | **不表达意图**，保持当前状态 |
-| `NONE` | 连续 2 帧没有可信的手 | 同上；1.5s 后自动退出聚焦 |
+| `NONE` | 连续 2 帧没有可信的手 | 同上；姿态离开 POINT 后聚焦随之退出 |
 
 `OPEN` / `FIST` / `POINT` 在构造上就互斥——同一根手指不可能既"已提交伸直"又"已提交弯曲"；分类顺序只作防御，不承担消歧。**拇指全程参与伸直度计算（HUD 会显示），但不参与姿态分类**：单目下拇指骨链几乎总是斜叠在掌心前，比值落在 0.7~0.8 的死区，既判不成伸直也判不成弯曲，把它写进条件只会让张掌 / 握拳时灵时不灵。所以"四指全直但拇指内收"仍算张掌，"握拳时拇指外翘"仍算握拳。
 
 ### 互斥优先级
 
-状态机（`lib/gestureStateMachine.ts`，纯函数）优先级 **FOCUSED > GALLERY > AIM > IDLE**：
+状态机（`lib/gestureStateMachine.ts`，纯函数）优先级 **FOCUSED > GALLERY > IDLE**：
 
 | 状态 | 触发 | 自转 | 粒子 |
 | --- | --- | --- | --- |
-| FOCUSED | 已聚焦某张照片（**粘滞态**） | 目标 0 | 保持进入时的值 |
+| FOCUSED | 已聚焦某张照片（`focusActive`，由 POINT 驱动） | 目标 0 | 保持进入时的值 |
 | GALLERY | `FIST` **且 photoCount ≥ 1** | 目标 0 | 目标 1（散成星云） |
-| AIM | `POINT` + 食指命中照片（2 帧进入 / 3 帧退出迟滞） | 目标 baseSpin × 0.5 | 目标 0 |
 | IDLE | `OPEN` / `OTHER` / `NONE` | 目标 baseSpin | 目标 0 |
 
-FOCUSED 之所以排最高、且是粘滞态：聚焦期间手可能短暂抖动甚至离开画面，不能因为姿态瞬变就把大图弹掉。退出条件只有两条，都要求"明确动作"——姿态已提交为 `OPEN` 或 `FIST`（≈190ms 去抖后的结果），或手离开 1.5s。
+FOCUSED 排最高：只要 `focusActive` 为真就压住 GALLERY / IDLE。它不再是"粘滞态"——`POINT` 一消失（张掌 / 握拳 / 丢手→`NONE`）就立刻退出，因为姿态本身已有逐指 2 帧 + 整体 2 帧去抖（≈190ms），过渡帧不会把大图弹掉。
+
+**聚焦门**：只有环绕形态才允许 `POINT` 触发聚焦——判据是 `galleryBlend < FOCUS_RING_MAX_BLEND`（0.15），而不是姿态。这样画廊态、以及"环绕 ↔ 画廊"约 0.6s 的飞行途中指着照片，都不会把卡片从半路拽出来；等形态回到环上后如果还指着，才聚焦那一刻最近的那张。
 
 ### 误触边界处理（三层去抖 + 两个门控）
 
@@ -186,7 +188,11 @@ x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
 
 ### 聚焦
 
-指尖落在卡片的**投影矩形**内、且持续 700ms（有手、姿态为 `POINT`）才聚焦；多张卡片在屏幕上重叠时取**离相机最近**的那张（即视觉上没被遮住的那张），深度接近同一层（画廊里全部同深）则回退到离指尖最近。命中区域按卡片实时投影尺寸计算，因此近处大卡与远处小卡的灵敏度一致。聚焦后放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：张开手掌（回圣诞树）或握拳（回画廊），或手离开 1.5s；超时退出后食指必须先离开那张照片，才会再次允许聚焦。
+`POINT` 只做一件事：**聚焦离屏幕最近的那张照片**。判定就是每帧比较各卡片到相机的欧氏距离，取最小值——不做指尖命中、不做投影矩形、不做驻留（相机固定在 `(0,4,20)`，环绕布局下"最近"必然是最靠前、最正对镜头的那张）。因此同一个手势在近景大卡与远景小卡上表现完全一致，也不会出现"指着边缘差一点、计时反复重置"的问题。
+
+聚焦后放大到 2.4 倍、移到相机前方、其余照片压到 0.12、粒子树 `uDim` 0.45、Bloom 降 30%、加暖金描边。退出：姿态离开 `POINT`（张掌回树、握拳回画廊、丢手→`NONE`）立即退出，没有额外的超时与"必须先离开目标"保护。
+
+想换一张：先松手/张掌让树继续转，转到想看的那张最靠前时再指一次。
 
 ## 性能与降级
 
@@ -205,11 +211,12 @@ x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
 ```js
 const b = window.__gestureBus;
 b.handPresentRef.current = true;
-b.lastSeenAt = performance.now();        // 需要周期性刷新，否则 1.5s 后退出聚焦
-b.aimRef.current = { x: 0.2, y: 0.1 };   // 食指位置（NDC）
-b.pose = "FIST";                         // 画廊 + 粒子散开（"OPEN" 回树，"POINT" 瞄准）
+b.lastSeenAt = performance.now();        // HUD / 调试用
+b.pose = "FIST";                         // 画廊 + 粒子散开（"OPEN" 回树，"POINT" 聚焦最近一张）
 console.log(b.gestureState, b.scatterT, b.sceneRotationY, b.rotationVelocity, b.focusActive);
 ```
+
+注意 `pose` 不在 `bus` 上直接改也能生效，但真实链路里它由 `fingerPose` 写入；`POINT` 想触发聚焦，必须同时满足 `galleryBlend < 0.15`（先回到环绕形态）。
 
 姿态判定本身也可以离线调阈值：`lib/fingerPose.ts` 里的 `fingerStraightness()` / `classifyPose()` 是纯函数，`b.fingerStraightness` 会给出实时逐指数值。
 
@@ -280,7 +287,7 @@ cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
 | `RING_R_MIN` / `RING_R_MAX` / `RING_WIDEST_Y` | 环绕半径与最宽高度 |
 | `CARD_Y_MIN` / `CARD_Y_MAX` / `TWO_RING_THRESHOLD` | 高度范围与分圈阈值 |
 | `FOCUS_DISTANCE` / `FOCUS_SCALE_MAX` / `DIM_OPACITY` | 聚焦距离、倍率、压暗 |
-| `AIM_HIT_PADDING` / `AIM_DEPTH_TIE` / `AIM_DWELL_MS` / `FOCUS_LOST_MS` | 瞄准命中、深度平局与驻留 |
+| `FOCUS_RING_MAX_BLEND` | 聚焦门：只有环绕形态（galleryBlend 低于此值）才响应 POINT |
 | `POSE` | 五指伸直 / 弯曲阈值、逐指与姿态去抖帧数、丢手宽限、可信度门控 |
 | `LAMBDA_CARD` / `LAMBDA_GALLERY` / `LAMBDA_SPIN` | 三档阻尼 |
 | `TEXTURE_HIGH` / `TEXTURE_LOW` / `TEXTURE_DOWNGRADE_COUNT` | 纹理分辨率与降级阈值 |

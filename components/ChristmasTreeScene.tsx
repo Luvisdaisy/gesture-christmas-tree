@@ -26,7 +26,6 @@ import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { damp } from "@/lib/gestureMath";
 import {
-  createStateMemory,
   resolveGestureState,
   scatterTargetFor,
   spinTargetFor,
@@ -86,7 +85,6 @@ function SceneMotion({
   baseBloom: number;
   photoCount: number;
 }) {
-  const memory = useRef(createStateMemory());
   /** 当前自转速度：随图片数量自适应，λ=1.5 平滑过渡（约 2s 到位） */
   const spinSpeedRef = useRef(getSpinTarget(photoCount));
 
@@ -94,7 +92,6 @@ function SceneMotion({
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0) return;
     const pose = bus.pose;
-    const handPresent = bus.handPresentRef.current;
 
     /* ---------------- 速度自适应：目标随图片数量线性变化，走阻尼 ----- */
     // photoCount 来自 props：图片增删时组件重渲染，这里的闭包自动拿到新值，
@@ -106,18 +103,12 @@ function SceneMotion({
       dt,
     );
 
-    /* ---------------- 状态机（FOCUSED > GALLERY > AIM > IDLE） -------- */
-    const state = resolveGestureState(
-      {
-        focusActive: bus.focusActive,
-        pose,
-        handPresent,
-        aimHit: bus.aimHit,
-        photoCount,
-      },
-      bus.gestureState,
-      memory.current,
-    );
+    /* ---------------- 状态机（FOCUSED > GALLERY > IDLE） -------------- */
+    const state = resolveGestureState({
+      focusActive: bus.focusActive,
+      pose,
+      photoCount,
+    });
     bus.gestureState = state;
 
     /* ---------------- 基线自转：目标速度由状态决定，λ≈3 阻尼约 1s ---- */

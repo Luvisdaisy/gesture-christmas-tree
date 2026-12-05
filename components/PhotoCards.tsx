@@ -8,10 +8,11 @@
  * 手势（五指姿态，见 lib/fingerPose.ts）：
  * - 张掌 OPEN：环绕布局（IDLE），照片绕树分布
  * - 握拳 FIST：画廊布局（GALLERY），照片落到正对相机的水平线上轮播
- * - 仅食指 POINT：瞄准（AIM），指尖落在卡片投影矩形内并驻留 700ms → 聚焦
- * - 聚焦期间张掌 / 握拳都会退出（回树 / 回画廊），手离开 1.5s 也退出
+ * - 仅食指 POINT：环绕形态下聚焦"离屏幕最近"的那张照片，离开 POINT 立刻退出
+ * - 门：只有环绕形态（galleryBlend < FOCUS_RING_MAX_BLEND）才触发聚焦，
+ *   画廊态与形态过渡中都不抢焦点
  *
- * - 环绕（OPEN / IDLE / AIM）：位置 = baseAngle + sceneRotationY，半径随高度变化；
+ * - 环绕（OPEN / IDLE / 未聚焦）：位置 = baseAngle + sceneRotationY，半径随高度变化；
  *   超过 8 张自动分上下两圈错开。
  * - 画廊（FIST）：所有卡片落到正对相机的同一水平线（z=12, y=3），
  *   x 由 marquee 决定，无缝循环 + 边缘羽化，不复制克隆。
@@ -27,16 +28,13 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
 import {
-  AIM_DEPTH_TIE,
-  AIM_DWELL_MS,
-  AIM_HIT_PADDING,
   CARD_H,
   CARD_W,
   CARD_Y_MAX,
   CARD_Y_MIN,
   DIM_OPACITY,
   FOCUS_DISTANCE,
-  FOCUS_LOST_MS,
+  FOCUS_RING_MAX_BLEND,
   FOCUS_SCALE_MAX,
   GALLERY_FEATHER_MIN,
   GALLERY_FEATHER_START,
@@ -200,14 +198,6 @@ export default function PhotoCards({ urls, bus }: Props) {
   /** 当前画廊滚动速度：随图片数量自适应，λ=1.5 平滑过渡 */
   const gallerySpeedRef = useRef(0);
 
-  const dwell = useRef<{ id: string | null; since: number }>({ id: null, since: 0 });
-  /**
-   * 超时退出聚焦后，食指必须"离开那张照片"才允许再次聚焦。
-   * 手势消失期间不解除（否则手一抬走保护就失效），所以只记离开的目标 id。
-   */
-  const needsAimRelease = useRef(false);
-  const releaseFromRef = useRef<string | null>(null);
-
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const focusPos = useMemo(() => new THREE.Vector3(), []);
   const forward = useMemo(() => new THREE.Vector3(), []);
@@ -244,10 +234,6 @@ export default function PhotoCards({ urls, bus }: Props) {
     (id: string) => {
       if (focusedRef.current === id) return;
       focusedRef.current = id;
-      dwell.current = { id: null, since: 0 };
-      // 已经聚焦了，就不再需要"必须先离开"的保护
-      needsAimRelease.current = false;
-      releaseFromRef.current = null;
       bus.focusActive = true;
       setFocusedId(id); // 只在切换瞬间 setState
     },
@@ -258,38 +244,25 @@ export default function PhotoCards({ urls, bus }: Props) {
     if (!focusedRef.current) return;
     focusedRef.current = null;
     bus.focusActive = false;
-    dwell.current = { id: null, since: 0 };
     setFocusedId(null);
   }, [bus]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0 || total === 0) return;
-    const now = performance.now();
     const elapsed = state.clock.elapsedTime;
 
     const pose = bus.pose;
-    const handPresent = bus.handPresentRef.current;
-    const aim = bus.aimRef.current;
     const focusedNow = focusedRef.current;
     /** 握拳 = 画廊态；张掌（OPEN）与其余姿态都回环绕 */
     const galleryPose = pose === "FIST";
-    /** 只有"仅食指伸直"的姿态参与瞄准，张掌 / 握拳都不会误触聚焦 */
+    /** 只有"仅食指伸直"的姿态参与聚焦，张掌 / 握拳都不会误触 */
     const pointing = pose === "POINT";
 
-    /* ---------------- 退出聚焦：握拳 / 张掌 / 手离开 1.5s --------------
-       姿态已经过 3 帧去抖（≈190ms），所以这几个出口都是"明确动作"，
-       过渡帧（OTHER）不会把用户踢出聚焦。 */
-    if (focusedNow) {
-      if (pose === "OPEN" || pose === "FIST") {
-        exitFocus();
-      } else if (now - bus.lastSeenAt > FOCUS_LOST_MS) {
-        exitFocus();
-        // 仅"超时"这一条需要额外保护：手回来时如果还指着同一张，不允许立刻重新聚焦
-        needsAimRelease.current = true;
-        releaseFromRef.current = focusedNow;
-      }
-    }
+    /* ---------------- 退出聚焦：姿态离开 POINT 就退回 ----------------
+       pose 已经过逐指 2 帧 + 整体 2 帧去抖（≈190ms），丢手还走 HAND_LOST_FRAMES 宽限，
+       所以单帧抖动不会闪退，不需要 1.5s 超时 + "必须离开目标才可再聚焦"那一套。 */
+    if (focusedNow && !pointing) exitFocus();
 
     /* ---------------- 形态混合：环绕 ↔ 画廊（λ=5，约 0.6s） ------- */
     if (!focusedRef.current) {
@@ -301,6 +274,13 @@ export default function PhotoCards({ urls, bus }: Props) {
       );
     }
     const gb = clamp(galleryBlend.current, 0, 1);
+
+    /* ---------------- 聚焦门：只在环绕形态下生效 -------------------
+       用实际形态 galleryBlend 而不是 pose 做门：POINT 刚出现时 pose 已经变了，
+       但卡片可能还在从画廊飞回环上的途中（gb 0.6~0.9），这时聚焦会很跳。
+       画廊态 / 过渡中都不抢焦点，等回到环上（gb < 阈值）再触发。 */
+    const canFocusRing =
+      pointing && !focusedRef.current && gb < FOCUS_RING_MAX_BLEND;
 
     /* ---------------- 画廊滚动：聚焦期间冻结 ---------------------- */
     // 速度随图片数量自适应（<2 张恒为 0），阻尼逼近目标，切数量不跳速
@@ -365,14 +345,10 @@ export default function PhotoCards({ urls, bus }: Props) {
       (visW * 0.82) / CARD_W,
     );
 
-    /* ---------------- 第一遍：布局坐标 + 瞄准候选 ---------------- */
-    // 用退出聚焦之后的实时状态（focusedRef）而不是帧首快照：否则"退出那一帧"
-    // 仍会被当成聚焦中，扫描不到候选，needsAimRelease 的保护当场失效。
-    const scanning = !focusedRef.current && handPresent && pointing;
-    /** 命中候选里"离相机最近"的那张（深度），不是离指尖最近的那张 */
-    let bestId: string | null = null;
-    let bestDepth = Infinity;
-    let bestDist = Infinity;
+    /* ---------------- 第一遍：布局坐标 + 最近照片候选 ---------------- */
+    /** "离屏幕最近"的候选：到相机欧氏距离最小的那张（相机固定 (0,4,20)） */
+    let nearestId: string | null = null;
+    let nearestDist = Infinity;
 
     for (let i = 0; i < total; i++) {
       const l = layout[i];
@@ -398,40 +374,19 @@ export default function PhotoCards({ urls, bus }: Props) {
       buf.y[i] = y;
       buf.z[i] = z;
 
-      // 投影：瞄准判定 + 边缘羽化都用这一份 NDC
+      // 投影：边缘羽化用这份 NDC
       // 深度必须在 project 之前取：project 会就地覆盖掉世界坐标
       const rx = x - camera.position.x;
       const ry = y - camera.position.y;
       const rz = z - camera.position.z;
-      /** 与相机的欧氏距离：用于"最前方"排序（卡片尺寸一致，等价于投影大小） */
+      /** 与相机的欧氏距离：越小 = 离屏幕越近 */
       const camDepth = Math.hypot(rx, ry, rz);
-      /** 沿视线的深度（相机前为正）：换算投影尺度用它，而不是欧氏距离 */
-      const viewDepth = rx * forward.x + ry * forward.y + rz * forward.z;
       tmp.set(x, y, z).project(camera);
 
-      if (scanning && viewDepth > 0.01) {
-        // billboard 卡片的投影必然是屏幕轴对齐矩形 → 用半宽/半高做精确命中，
-        // 而不是一个固定的 NDC 半径（那会让近处大卡"一点就中"、远处小卡"怎么指都不中"）。
-        const ndcHalfW =
-          (CARD_W * layoutScale * 0.5 * AIM_HIT_PADDING) /
-          (viewDepth * tanHalfFov * aspect);
-        const ndcHalfH =
-          (CARD_H * layoutScale * 0.5 * AIM_HIT_PADDING) /
-          (viewDepth * tanHalfFov);
-
-        const offX = Math.abs(aim.x - tmp.x);
-        const offY = Math.abs(aim.y - tmp.y);
-        if (offX <= ndcHalfW && offY <= ndcHalfH) {
-          const dist = Math.hypot(offX, offY);
-          // 多个候选重叠（前后排卡片投影相交）时取离相机最近的，
-          // 即"视觉上没被遮住的那张"；深度接近同一层则回退到离指尖最近。
-          const tie = bestId !== null && Math.abs(camDepth - bestDepth) <= AIM_DEPTH_TIE;
-          if (bestId === null || camDepth < bestDepth - AIM_DEPTH_TIE || (tie && dist < bestDist)) {
-            bestDepth = camDepth;
-            bestDist = dist;
-            bestId = urls[i];
-          }
-        }
+      // 只比距离，不做命中判定：POINT 不要求指哪打哪
+      if (canFocusRing && camDepth < nearestDist) {
+        nearestDist = camDepth;
+        nearestId = urls[i];
       }
       // 屏幕外侧 15%（|ndc.x| 0.7→1.0）线性淡出到 0.15
       const ax = Math.abs(tmp.x);
@@ -447,29 +402,10 @@ export default function PhotoCards({ urls, bus }: Props) {
       buf.feather[i] = feather;
     }
 
-    /* ---------------- 驻留计时 → 进入聚焦 ---------------- */
-    // "必须先离开那张照片"的保护：只认三种解除方式 ——
-    //   1) 姿态明确切到张掌 / 握拳（用户主动换了动作）
-    //   2) 手在、仍是指向姿态、且已经不再指同一张
-    // 手势消失期间不解除（否则手一抬走保护就失效），所以这里用实时状态而不是帧首快照。
-    if (
-      needsAimRelease.current &&
-      (pose === "OPEN" ||
-        pose === "FIST" ||
-        (handPresent && pointing && bestId !== releaseFromRef.current))
-    ) {
-      needsAimRelease.current = false;
-      releaseFromRef.current = null;
-    }
-    const canAim = scanning && !needsAimRelease.current;
-
-    if (bestId && canAim) {
-      if (dwell.current.id !== bestId) dwell.current = { id: bestId, since: now };
-      else if (now - dwell.current.since >= AIM_DWELL_MS) enterFocus(bestId);
-    } else {
-      dwell.current = { id: null, since: 0 };
-    }
-    bus.aimHit = !!bestId && !focusedRef.current;
+    /* ---------------- 立刻聚焦最近的那张（无瞄准、无驻留） ---------------- */
+    // 门已经在循环前判过：环绕形态 + POINT + 尚未聚焦。
+    // 自转此时还在收敛（FOCUSED 目标速度为 0），选中的就是"此刻最靠前"的那张。
+    if (canFocusRing && nearestId) enterFocus(nearestId);
 
     /* ---------------- 第二遍：动画与材质 ---------------- */
     const anyFocused = !!focusedRef.current;
