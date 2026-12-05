@@ -84,7 +84,7 @@ lib/
 
 | 通道 | 来源 | 用途 |
 | --- | --- | --- |
-| `pose {pose, fingers, straightness}` | 21 点关键点 → 五指伸直 / 弯曲 → 姿态分类（已去抖） | 树 / 画廊 / 聚焦 |
+| `pose {pose, fingers}` | 21 点关键点 → 五指伸直 / 弯曲 → 姿态分类（已去抖） | 树 / 画廊 / 聚焦 |
 
 V5 起删掉了"指尖 NDC 瞄准 + 投影矩形命中 + 驻留"这一整套：`POINT` 不再要求指哪打哪，直接聚焦当前离屏幕最近的那张照片。
 
@@ -111,7 +111,7 @@ straightness = |指尖 − 指根| / Σ|相邻关节距离|
 | `OTHER` | 其余一切（含任何一根手指读数落在死区） | **不表达意图**，保持当前状态 |
 | `NONE` | 连续 2 帧没有可信的手 | 同上；姿态离开 POINT 后聚焦随之退出 |
 
-`OPEN` / `FIST` / `POINT` 在构造上就互斥——同一根手指不可能既"已提交伸直"又"已提交弯曲"；分类顺序只作防御，不承担消歧。**拇指全程参与伸直度计算（HUD 会显示），但不参与姿态分类**：单目下拇指骨链几乎总是斜叠在掌心前，比值落在 0.7~0.8 的死区，既判不成伸直也判不成弯曲，把它写进条件只会让张掌 / 握拳时灵时不灵。所以"四指全直但拇指内收"仍算张掌，"握拳时拇指外翘"仍算握拳。
+`OPEN` / `FIST` / `POINT` 在构造上就互斥——同一根手指不可能既"已提交伸直"又"已提交弯曲"；分类顺序只作防御，不承担消歧。**拇指全程参与伸直度计算，但不参与姿态分类**：单目下拇指骨链几乎总是斜叠在掌心前，比值落在 0.7~0.8 的死区，既判不成伸直也判不成弯曲，把它写进条件只会让张掌 / 握拳时灵时不灵。所以"四指全直但拇指内收"仍算张掌，"握拳时拇指外翘"仍算握拳。
 
 ### 互斥优先级
 
@@ -211,14 +211,11 @@ x = mod(i * spacing + offset + totalWidth/2, totalWidth) - totalWidth/2
 ```js
 const b = window.__gestureBus;
 b.handPresentRef.current = true;
-b.lastSeenAt = performance.now();        // HUD / 调试用
 b.pose = "FIST";                         // 画廊 + 粒子散开（"OPEN" 回树，"POINT" 聚焦最近一张）
 console.log(b.gestureState, b.scatterT, b.sceneRotationY, b.rotationVelocity, b.focusActive);
 ```
 
-注意 `pose` 不在 `bus` 上直接改也能生效，但真实链路里它由 `fingerPose` 写入；`POINT` 想触发聚焦，必须同时满足 `galleryBlend < 0.15`（先回到环绕形态）。
-
-姿态判定本身也可以离线调阈值：`lib/fingerPose.ts` 里的 `fingerStraightness()` / `classifyPose()` 是纯函数，`b.fingerStraightness` 会给出实时逐指数值。
+直接改 `b.pose` 等于伪造识别结果（渲染侧只读 bus，所以立刻生效）；真实链路里它由 `fingerPose` 写入。`POINT` 想触发聚焦，必须同时满足 `galleryBlend < 0.15`（先回到环绕形态）。姿态判定的实时结果看 `b.fingerPhases`（已提交的逐指伸直 / 弯曲），想调阈值就把 `lib/fingerPose.ts` 里的 `fingerStraightness()` 拿出来跑一段 21 点数据。
 
 生产构建不包含这段。
 

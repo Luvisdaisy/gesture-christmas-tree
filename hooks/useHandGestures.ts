@@ -12,7 +12,7 @@
  *    与 R3F 的 useFrame 完全分离；渲染循环只读 ref，不做推理。
  * 3. 通道全部写进"ref 语义"的 bus：不 setState，不触发重渲染。
  *
- *   pose      { pose, fingers, straightness }  五指姿态 → 树 / 画廊 / 聚焦
+ *   pose      { pose, fingers }  五指姿态 → 树 / 画廊 / 聚焦
  *   （V5 起不再有瞄准通道：POINT 直接聚焦离屏幕最近的那张照片）
  */
 
@@ -63,13 +63,6 @@ const NO_PHASES: Record<FingerName, FingerPhase> = {
   ring: "unknown",
   pinky: "unknown",
 };
-const NO_STRAIGHTNESS: Record<FingerName, number> = {
-  thumb: 0,
-  index: 0,
-  middle: 0,
-  ring: 0,
-  pinky: 0,
-};
 
 /**
  * 手势总线：一个稳定的可变对象，充当"跨组件 ref"。
@@ -81,17 +74,12 @@ const NO_STRAIGHTNESS: Record<FingerName, number> = {
 export type GestureBus = {
   /** 五指姿态（已去抖）→ 张掌=树 / 握拳=画廊 / 仅食指=聚焦最近那张 */
   pose: HandPose;
-  /** 逐指状态（已去抖），HUD 与调试用 */
+  /** 逐指状态（已去抖），HUD 骨架用 */
   fingerPhases: Record<FingerName, FingerPhase>;
-  /** 逐指伸直度 0..1，阈值调参用 */
-  fingerStraightness: Record<FingerName, number>;
 
   handPresentRef: { current: boolean };
 
-  /** 最近一次检测到可信手的时间戳，用于 IDLE / 退出聚焦判定 */
-  lastSeenAt: number;
   landmarks: Landmark[] | null;
-  inferenceFps: number;
 
   status: HandStatus;
   message: string;
@@ -120,13 +108,10 @@ export function createGestureBus(): GestureBus {
   return {
     pose: "NONE",
     fingerPhases: { ...NO_PHASES },
-    fingerStraightness: { ...NO_STRAIGHTNESS },
 
     handPresentRef: { current: false },
 
-    lastSeenAt: 0,
     landmarks: null,
-    inferenceFps: 0,
 
     status: "idle",
     message: "",
@@ -162,7 +147,6 @@ export function useHandGestures(bus: GestureBus) {
   const detectorRef = useRef(createPoseDetector());
   const lastInferRef = useRef(0);
   const lastVideoTimeRef = useRef(-1);
-  const fpsRef = useRef({ frames: 0, since: 0 });
 
   const parkVideo = useCallback(() => {
     const v = bus.videoEl;
@@ -183,7 +167,6 @@ export function useHandGestures(bus: GestureBus) {
     bus.landmarks = null;
     bus.pose = "NONE";
     bus.fingerPhases = { ...NO_PHASES };
-    bus.fingerStraightness = { ...NO_STRAIGHTNESS };
     detectorRef.current.reset();
   }, [bus]);
 
@@ -255,16 +238,6 @@ export function useHandGestures(bus: GestureBus) {
       return;
     }
 
-    // 推理帧率统计
-    const f = fpsRef.current;
-    f.frames += 1;
-    if (!f.since) f.since = now;
-    else if (now - f.since >= 1000) {
-      bus.inferenceFps = Math.round((f.frames * 1000) / (now - f.since));
-      f.frames = 0;
-      f.since = now;
-    }
-
     const hand = result.landmarks?.[0];
     const world = result.worldLandmarks?.[0];
     // 新版字段是 handedness，旧版是 handednesses；两个都兜一下，拿不到就当 1（放行）
@@ -283,7 +256,6 @@ export function useHandGestures(bus: GestureBus) {
     const frame = detectorRef.current.update(geometry);
     bus.pose = frame.pose;
     bus.fingerPhases = frame.fingers;
-    bus.fingerStraightness = frame.straightness;
     bus.handPresentRef.current = trusted;
 
     if (!hand) {
@@ -293,9 +265,6 @@ export function useHandGestures(bus: GestureBus) {
 
     // 骨架预览始终跟随真实检测结果（低置信也画，方便用户调整手的位置）
     bus.landmarks = hand.map((p) => ({ x: p.x, y: p.y, z: p.z }));
-    if (!trusted) return;
-
-    bus.lastSeenAt = now;
   }, [bus]);
 
   /* ------------------------------ start ----------------------------- */
@@ -397,13 +366,4 @@ export function useHandGestures(bus: GestureBus) {
       bus.videoEl = null;
     };
   }, [bus, stopLoop]);
-
-  // 注意：pose / fingerPhases 是 bus 上的可变字段，组件要读实时值请直接读 bus，
-  // 不要用这里返回的快照（它只在渲染那一刻有效）。
-  return {
-    handPresentRef: bus.handPresentRef,
-    start,
-    stop,
-    parkVideo,
-  };
 }

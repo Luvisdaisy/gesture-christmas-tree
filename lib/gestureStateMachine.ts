@@ -33,7 +33,7 @@ export type GestureInput = {
 };
 
 /** 握拳是否构成"画廊意图"（0 张图时没有画廊可看，但粒子仍要散开） */
-export function isGalleryPose(pose: HandPose, photoCount: number) {
+function isGalleryPose(pose: HandPose, photoCount: number) {
   return pose === "FIST" && photoCount >= 1;
 }
 

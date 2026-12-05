@@ -44,7 +44,6 @@ export const FINGER_CHAINS: Record<FingerName, readonly number[]> = {
 
 export const WRIST = 0;
 export const MIDDLE_MCP = 9;
-export const INDEX_TIP = 8;
 
 /**
  * 逐指状态：伸直 / 弯曲 / 还没结论。
@@ -57,14 +56,8 @@ export type HandPose = "OPEN" | "FIST" | "POINT" | "OTHER" | "NONE";
 export type PoseFrame = {
   /** 已提交的稳定姿态（下游只认这个） */
   pose: HandPose;
-  /** 本帧原始判断（仅调试 / HUD 用） */
-  candidate: HandPose;
-  /** 已提交的逐指状态 */
+  /** 已提交的逐指状态（HUD 骨架用） */
   fingers: Record<FingerName, FingerPhase>;
-  /** 逐指伸直度 0..1（调试 / 阈值调参用） */
-  straightness: Record<FingerName, number>;
-  /** 本帧姿态是否刚刚提交变化 */
-  changed: boolean;
 };
 
 const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -141,29 +134,20 @@ export type PoseDetector = {
   /** points 传 null 表示这一帧没拿到可信的手 */
   update: (points: readonly Vec3[] | null) => PoseFrame;
   reset: () => void;
-  readonly pose: HandPose;
 };
 
 export function createPoseDetector(): PoseDetector {
   let pose: HandPose = "NONE";
-  let candidate: HandPose = "NONE";
   let poseStreak = 0;
   let missStreak = 0;
 
   const fingers = emptyFingers<FingerPhase>("unknown");
-  const straightness = emptyFingers(0);
   const pending = emptyFingers<{ phase: FingerPhase; count: number }>({
     phase: "unknown",
     count: 0,
   });
 
-  const snapshot = (changed: boolean): PoseFrame => ({
-    pose,
-    candidate,
-    fingers: { ...fingers },
-    straightness: { ...straightness },
-    changed,
-  });
+  const snapshot = (): PoseFrame => ({ pose, fingers: { ...fingers } });
 
   return {
     update(points) {
@@ -172,23 +156,20 @@ export function createPoseDetector(): PoseDetector {
         missStreak += 1;
         if (missStreak >= POSE.HAND_LOST_FRAMES) {
           pose = "NONE";
-          candidate = "NONE";
           poseStreak = 0;
           for (const name of FINGER_NAMES) {
             fingers[name] = "unknown";
-            straightness[name] = 0;
             pending[name] = { phase: "unknown", count: 0 };
           }
-          return snapshot(true);
+          return snapshot();
         }
-        return snapshot(false);
+        return snapshot();
       }
 
       missStreak = 0;
 
       for (const name of FINGER_NAMES) {
         const s = fingerStraightness(points, FINGER_CHAINS[name]);
-        straightness[name] = s;
 
         const raw: FingerPhase =
           s >= POSE.STRAIGHT_ENTER ? "extended" : s <= POSE.STRAIGHT_EXIT ? "curled" : "unknown";
@@ -208,34 +189,24 @@ export function createPoseDetector(): PoseDetector {
       }
 
       const next = classifyPose(fingers);
-      candidate = next;
-
-      let changed = false;
       if (next === pose) {
         poseStreak = 0;
       } else if (++poseStreak >= POSE.POSE_COMMIT_FRAMES) {
         pose = next;
         poseStreak = 0;
-        changed = true;
       }
 
-      return snapshot(changed);
+      return snapshot();
     },
 
     reset() {
       pose = "NONE";
-      candidate = "NONE";
       poseStreak = 0;
       missStreak = 0;
       for (const name of FINGER_NAMES) {
         fingers[name] = "unknown";
-        straightness[name] = 0;
         pending[name] = { phase: "unknown", count: 0 };
       }
-    },
-
-    get pose() {
-      return pose;
     },
   };
 }

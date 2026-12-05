@@ -58,14 +58,14 @@ const FLOAT_AMP = 0.15;
 const FLOAT_PERIOD = 3;
 const MAX_CARDS = 64;
 
-export type CardLayout = { baseAngle: number; y: number; radius: number };
+type CardLayout = { baseAngle: number; y: number; radius: number };
 
 /**
  * 环绕布局：
  * - 单圈：高度铺满 [-1.5, 4.5]，角度均分。
  * - 双圈（>8 张）：上下两层各占一半高度，第二层偏半格角度，交错开来。
  */
-export function buildLayout(total: number): CardLayout[] {
+function buildLayout(total: number): CardLayout[] {
   if (total <= 0) return [];
   const rings = total > TWO_RING_THRESHOLD ? 2 : 1;
   const perRing = Array.from({ length: rings }, (_, r) =>
