@@ -5,9 +5,16 @@
  * ------------------------------------------------------------------
  * 照片卡片：环绕模式 ↔ 画廊模式，两套坐标由同一个 useFrame 统一插值。
  *
- * - 环绕（IDLE / AIM）：位置 = baseAngle + sceneRotationY，半径随高度变化；
+ * 手势（五指姿态，见 lib/fingerPose.ts）：
+ * - 张掌 OPEN：环绕布局（IDLE），照片绕树分布
+ * - 握拳 FIST：画廊布局（GALLERY），照片落到正对相机的水平线上轮播
+ * - 仅食指 POINT：环绕形态下聚焦"离屏幕最近"的那张照片，离开 POINT 立刻退出
+ * - 门：只有环绕形态（galleryBlend < FOCUS_RING_MAX_BLEND）才触发聚焦，
+ *   画廊态与形态过渡中都不抢焦点
+ *
+ * - 环绕（OPEN / IDLE / 未聚焦）：位置 = baseAngle + sceneRotationY，半径随高度变化；
  *   超过 8 张自动分上下两圈错开。
- * - 画廊（GALLERY）：所有卡片落到正对相机的同一水平线（z=12, y=3），
+ * - 画廊（FIST）：所有卡片落到正对相机的同一水平线（z=12, y=3），
  *   x 由 marquee 决定，无缝循环 + 边缘羽化，不复制克隆。
  * - 朝向永远是 billboard：quaternion.copy(camera.quaternion)。
  * - 聚焦（FOCUSED）：放大到相机前方，其余压暗，粒子树降亮。
@@ -21,15 +28,13 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
 import {
-  AIM_DWELL_MS,
-  AIM_RADIUS,
   CARD_H,
   CARD_W,
   CARD_Y_MAX,
   CARD_Y_MIN,
   DIM_OPACITY,
   FOCUS_DISTANCE,
-  FOCUS_LOST_MS,
+  FOCUS_RING_MAX_BLEND,
   FOCUS_SCALE_MAX,
   GALLERY_FEATHER_MIN,
   GALLERY_FEATHER_START,
@@ -53,14 +58,14 @@ const FLOAT_AMP = 0.15;
 const FLOAT_PERIOD = 3;
 const MAX_CARDS = 64;
 
-export type CardLayout = { baseAngle: number; y: number; radius: number };
+type CardLayout = { baseAngle: number; y: number; radius: number };
 
 /**
  * 环绕布局：
  * - 单圈：高度铺满 [-1.5, 4.5]，角度均分。
  * - 双圈（>8 张）：上下两层各占一半高度，第二层偏半格角度，交错开来。
  */
-export function buildLayout(total: number): CardLayout[] {
+function buildLayout(total: number): CardLayout[] {
   if (total <= 0) return [];
   const rings = total > TWO_RING_THRESHOLD ? 2 : 1;
   const perRing = Array.from({ length: rings }, (_, r) =>
@@ -193,11 +198,6 @@ export default function PhotoCards({ urls, bus }: Props) {
   /** 当前画廊滚动速度：随图片数量自适应，λ=1.5 平滑过渡 */
   const gallerySpeedRef = useRef(0);
 
-  const dwell = useRef<{ id: string | null; since: number }>({ id: null, since: 0 });
-  const prevPinch = useRef(false);
-  /** 捏合退出聚焦后，食指离开卡片才允许再次聚焦 */
-  const needsAimRelease = useRef(false);
-
   const tmp = useMemo(() => new THREE.Vector3(), []);
   const focusPos = useMemo(() => new THREE.Vector3(), []);
   const forward = useMemo(() => new THREE.Vector3(), []);
@@ -234,7 +234,6 @@ export default function PhotoCards({ urls, bus }: Props) {
     (id: string) => {
       if (focusedRef.current === id) return;
       focusedRef.current = id;
-      dwell.current = { id: null, since: 0 };
       bus.focusActive = true;
       setFocusedId(id); // 只在切换瞬间 setState
     },
@@ -245,40 +244,43 @@ export default function PhotoCards({ urls, bus }: Props) {
     if (!focusedRef.current) return;
     focusedRef.current = null;
     bus.focusActive = false;
-    dwell.current = { id: null, since: 0 };
     setFocusedId(null);
   }, [bus]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0 || total === 0) return;
-    const now = performance.now();
     const elapsed = state.clock.elapsedTime;
 
-    const pinch = bus.pinchRef.current;
-    const handPresent = bus.handPresentRef.current;
-    const aim = bus.aimRef.current;
+    const pose = bus.pose;
     const focusedNow = focusedRef.current;
+    /** 握拳 = 画廊态；张掌（OPEN）与其余姿态都回环绕 */
+    const galleryPose = pose === "FIST";
+    /** 只有"仅食指伸直"的姿态参与聚焦，张掌 / 握拳都不会误触 */
+    const pointing = pose === "POINT";
 
-    /* ---------------- 退出聚焦：捏合一次 / 手离开 1.5s ------------ */
-    const pinchEdge = pinch.active && !prevPinch.current;
-    prevPinch.current = pinch.active;
-
-    if (focusedNow) {
-      if (pinchEdge) exitFocus();
-      else if (now - bus.lastSeenAt > FOCUS_LOST_MS) exitFocus();
-    }
+    /* ---------------- 退出聚焦：姿态离开 POINT 就退回 ----------------
+       pose 已经过逐指 2 帧 + 整体 2 帧去抖（≈190ms），丢手还走 HAND_LOST_FRAMES 宽限，
+       所以单帧抖动不会闪退，不需要 1.5s 超时 + "必须离开目标才可再聚焦"那一套。 */
+    if (focusedNow && !pointing) exitFocus();
 
     /* ---------------- 形态混合：环绕 ↔ 画廊（λ=5，约 0.6s） ------- */
     if (!focusedRef.current) {
       galleryBlend.current = damp(
         galleryBlend.current,
-        pinch.active ? 1 : 0,
+        galleryPose ? 1 : 0,
         LAMBDA_GALLERY,
         dt,
       );
     }
     const gb = clamp(galleryBlend.current, 0, 1);
+
+    /* ---------------- 聚焦门：只在环绕形态下生效 -------------------
+       用实际形态 galleryBlend 而不是 pose 做门：POINT 刚出现时 pose 已经变了，
+       但卡片可能还在从画廊飞回环上的途中（gb 0.6~0.9），这时聚焦会很跳。
+       画廊态 / 过渡中都不抢焦点，等回到环上（gb < 阈值）再触发。 */
+    const canFocusRing =
+      pointing && !focusedRef.current && gb < FOCUS_RING_MAX_BLEND;
 
     /* ---------------- 画廊滚动：聚焦期间冻结 ---------------------- */
     // 速度随图片数量自适应（<2 张恒为 0），阻尼逼近目标，切数量不跳速
@@ -289,7 +291,7 @@ export default function PhotoCards({ urls, bus }: Props) {
       dt,
     );
 
-    if (pinch.active && !focusedRef.current) {
+    if (galleryPose && !focusedRef.current) {
       if (total >= 2) {
         galleryOffset.current -= gallerySpeedRef.current * dt; // 从右向左
       } else {
@@ -303,10 +305,14 @@ export default function PhotoCards({ urls, bus }: Props) {
     const aspect = (camera as THREE.PerspectiveCamera).aspect || 1;
     const layoutScale = clamp(aspect / 1.45, 0.5, 1);
     const scaledSpacing = spacing * layoutScale;
+    /** 透视投影的纵向半视场正切：世界尺寸 ↔ NDC 尺寸的换算因子 */
+    const tanHalfFov = Math.tan(
+      (((camera as THREE.PerspectiveCamera).fov ?? 50) * Math.PI) / 360,
+    );
 
     const camDist = Math.max(1, camera.position.distanceTo(galleryCentre));
-    const visH = 2 * Math.tan((((camera as THREE.PerspectiveCamera).fov ?? 50) * Math.PI) / 360) * camDist;
-    const visW = visH * ((camera as THREE.PerspectiveCamera).aspect || 1);
+    const visH = 2 * tanHalfFov * camDist;
+    const visW = visH * aspect;
     const totalWidth = Math.max(total * scaledSpacing, visW * GALLERY_MIN_SPAN_RATIO);
     const halfWidth = totalWidth / 2;
 
@@ -339,10 +345,10 @@ export default function PhotoCards({ urls, bus }: Props) {
       (visW * 0.82) / CARD_W,
     );
 
-    /* ---------------- 第一遍：布局坐标 + 瞄准候选 ---------------- */
-    const scanning = !focusedNow && handPresent && !pinch.active;
-    let bestId: string | null = null;
-    let bestDist = Infinity;
+    /* ---------------- 第一遍：布局坐标 + 最近照片候选 ---------------- */
+    /** "离屏幕最近"的候选：到相机欧氏距离最小的那张（相机固定 (0,4,20)） */
+    let nearestId: string | null = null;
+    let nearestDist = Infinity;
 
     for (let i = 0; i < total; i++) {
       const l = layout[i];
@@ -368,14 +374,19 @@ export default function PhotoCards({ urls, bus }: Props) {
       buf.y[i] = y;
       buf.z[i] = z;
 
-      // 投影：瞄准判定 + 边缘羽化都用这一份 NDC
+      // 投影：边缘羽化用这份 NDC
+      // 深度必须在 project 之前取：project 会就地覆盖掉世界坐标
+      const rx = x - camera.position.x;
+      const ry = y - camera.position.y;
+      const rz = z - camera.position.z;
+      /** 与相机的欧氏距离：越小 = 离屏幕越近 */
+      const camDepth = Math.hypot(rx, ry, rz);
       tmp.set(x, y, z).project(camera);
-      if (scanning) {
-        const dist = Math.hypot(aim.x - tmp.x, aim.y - tmp.y);
-        if (dist < AIM_RADIUS && dist < bestDist) {
-          bestDist = dist;
-          bestId = urls[i];
-        }
+
+      // 只比距离，不做命中判定：POINT 不要求指哪打哪
+      if (canFocusRing && camDepth < nearestDist) {
+        nearestDist = camDepth;
+        nearestId = urls[i];
       }
       // 屏幕外侧 15%（|ndc.x| 0.7→1.0）线性淡出到 0.15
       const ax = Math.abs(tmp.x);
@@ -391,17 +402,10 @@ export default function PhotoCards({ urls, bus }: Props) {
       buf.feather[i] = feather;
     }
 
-    /* ---------------- 驻留计时 → 进入聚焦 ---------------- */
-    if (!bestId) needsAimRelease.current = false;
-    const canAim = scanning && !needsAimRelease.current;
-
-    if (bestId && canAim) {
-      if (dwell.current.id !== bestId) dwell.current = { id: bestId, since: now };
-      else if (now - dwell.current.since >= AIM_DWELL_MS) enterFocus(bestId);
-    } else {
-      dwell.current = { id: null, since: 0 };
-    }
-    bus.aimHit = !!bestId && !focusedRef.current;
+    /* ---------------- 立刻聚焦最近的那张（无瞄准、无驻留） ---------------- */
+    // 门已经在循环前判过：环绕形态 + POINT + 尚未聚焦。
+    // 自转此时还在收敛（FOCUSED 目标速度为 0），选中的就是"此刻最靠前"的那张。
+    if (canFocusRing && nearestId) enterFocus(nearestId);
 
     /* ---------------- 第二遍：动画与材质 ---------------- */
     const anyFocused = !!focusedRef.current;

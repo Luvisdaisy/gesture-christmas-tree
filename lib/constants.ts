@@ -89,11 +89,36 @@ export const FOCUS_DISTANCE = 7.6;
 export const FOCUS_SCALE_MAX = 2.4;
 /** 非聚焦卡片压暗到 0.12 */
 export const DIM_OPACITY = 0.12;
-/** 无手超过 1.5s 退出聚焦 */
-export const FOCUS_LOST_MS = 1500;
-/** 瞄准：NDC 半径 0.12，驻留 700ms */
-export const AIM_RADIUS = 0.12;
-export const AIM_DWELL_MS = 700;
+/**
+ * 只有环绕形态才允许 POINT 触发聚焦：galleryBlend 低于此值 = 已回到环上。
+ * 画廊态 / 环绕↔画廊过渡中指着照片都不抢焦点，避免卡片飞行途中被拽出来。
+ */
+export const FOCUS_RING_MAX_BLEND = 0.15;
+
+/* ------------------------------------------------------------------ */
+/* 五指姿态判定（详见 lib/fingerPose.ts）                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * straightness = |指尖 − 指根| / 骨链总长：1 = 完全笔直，握拳约 0.4。
+ * 进入 / 退出用两个不同阈值，中间是死区（落在死区的帧不改变上一次判定）。
+ */
+export const POSE = {
+  /** ≥ 该值视为伸直 */
+  STRAIGHT_ENTER: 0.88,
+  /** ≤ 该值视为弯曲 */
+  STRAIGHT_EXIT: 0.74,
+  /** 单根手指要连续几帧同向才提交（16fps ≈ 62ms/帧） */
+  FINGER_COMMIT_FRAMES: 2,
+  /** 整个姿态要连续几帧一致才提交；与逐指去抖串起来 ≈3 帧 ≈190ms 完成切换 */
+  POSE_COMMIT_FRAMES: 2,
+  /** 连续丢几帧才认为手离开（单帧漏检不打断） */
+  HAND_LOST_FRAMES: 2,
+  /** 归一化手掌尺寸下限（wrist→中指 MCP），太小说明手太远 */
+  MIN_PALM_SIZE: 0.04,
+  /** HandLandmarker 手性置信度下限 */
+  MIN_HAND_SCORE: 0.6,
+} as const;
 
 /** 纹理分辨率：卡片数 > 12 时降到 768×512，省显存 */
 export const TEXTURE_HIGH = { width: 1024, height: 683 };

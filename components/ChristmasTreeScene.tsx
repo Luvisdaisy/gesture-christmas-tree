@@ -26,7 +26,6 @@ import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { damp } from "@/lib/gestureMath";
 import {
-  createStateMemory,
   resolveGestureState,
   scatterTargetFor,
   spinTargetFor,
@@ -86,16 +85,13 @@ function SceneMotion({
   baseBloom: number;
   photoCount: number;
 }) {
-  const memory = useRef(createStateMemory());
   /** 当前自转速度：随图片数量自适应，λ=1.5 平滑过渡（约 2s 到位） */
   const spinSpeedRef = useRef(getSpinTarget(photoCount));
 
   useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0) return;
-    const now = performance.now();
-    const pinch = bus.pinchRef.current;
-    const handPresent = bus.handPresentRef.current;
+    const pose = bus.pose;
 
     /* ---------------- 速度自适应：目标随图片数量线性变化，走阻尼 ----- */
     // photoCount 来自 props：图片增删时组件重渲染，这里的闭包自动拿到新值，
@@ -107,18 +103,12 @@ function SceneMotion({
       dt,
     );
 
-    /* ---------------- 状态机（FOCUSED > GALLERY > AIM > IDLE） -------- */
-    const state = resolveGestureState(
-      {
-        focusActive: bus.focusActive,
-        pinchActive: pinch.active,
-        handPresent,
-        aimHit: bus.aimHit,
-        photoCount,
-      },
-      bus.gestureState,
-      memory.current,
-    );
+    /* ---------------- 状态机（FOCUSED > GALLERY > IDLE） -------------- */
+    const state = resolveGestureState({
+      focusActive: bus.focusActive,
+      pose,
+      photoCount,
+    });
     bus.gestureState = state;
 
     /* ---------------- 基线自转：目标速度由状态决定，λ≈3 阻尼约 1s ---- */
@@ -128,7 +118,7 @@ function SceneMotion({
 
     /* ---------------- 散开程度：τ=0.18s 指数阻尼，禁止跳变 ---------- */
     // 聚焦时 scatterTargetFor 返回 null → 保持进入聚焦那一刻的散开程度
-    const scatterTarget = scatterTargetFor(state, pinch.active);
+    const scatterTarget = scatterTargetFor(state, pose === "FIST");
     if (scatterTarget !== null) {
       bus.scatterT = damp(bus.scatterT, scatterTarget, SCATTER_LAMBDA, dt);
     }

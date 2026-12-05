@@ -3,26 +3,28 @@
 /**
  * useHandGestures.ts
  * ------------------------------------------------------------------
- * MediaPipe HandLandmarker 推理引擎 + 三路手势通道。
+ * MediaPipe HandLandmarker 推理引擎 + 五指姿态通道。
  *
  * 关键约束（务必保留）：
  * 1. @mediapipe/tasks-vision 只在客户端动态 import，WASM 走 CDN，
  *    绝不进入 Serverless 打包体积（否则 Vercel 50MB 限制会炸）。
  * 2. 推理循环是独立的 requestAnimationFrame + 时间节流（~16fps），
  *    与 R3F 的 useFrame 完全分离；渲染循环只读 ref，不做推理。
- * 3. 三路通道全部写进"ref 语义"的 bus：不 setState，不触发重渲染。
+ * 3. 通道全部写进"ref 语义"的 bus：不 setState，不触发重渲染。
  *
- *   pinchRef        { active, strength }   捏合 → 粒子聚散 / 画廊模式
- *   aimRef          { x, y }               食指指尖 NDC → 卡片瞄准
+ *   pose      { pose, fingers }  五指姿态 → 树 / 画廊 / 聚焦
+ *   （V5 起不再有瞄准通道：POINT 直接聚焦离屏幕最近的那张照片）
  */
 
 import { useCallback, useEffect, useRef } from "react";
 import {
-  clamp,
-  createPinchDetector,
-  distance2D,
-  pinchStrength,
-} from "@/lib/gestureMath";
+  createPoseDetector,
+  palmSize,
+  type FingerName,
+  type FingerPhase,
+  type HandPose,
+} from "@/lib/fingerPose";
+import { POSE } from "@/lib/constants";
 import type { GestureState } from "@/lib/gestureStateMachine";
 
 /* ------------------------------------------------------------------ */
@@ -44,9 +46,7 @@ const INFER_INTERVAL_MS = 60;
 const VIDEO_W = 640;
 const VIDEO_H = 480;
 
-/** landmark 索引 */
-const THUMB_TIP = 4;
-const INDEX_TIP = 8;
+/** landmark 索引统一在 lib/fingerPose 里定义（FINGER_CHAINS / WRIST 等），这里不重复 */
 
 const HIDDEN_VIDEO_STYLE =
   "position:fixed;left:-10000px;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
@@ -55,28 +55,31 @@ export type HandStatus = "idle" | "loading" | "running" | "denied" | "error";
 
 export type Landmark = { x: number; y: number; z: number };
 
-export type PinchChannel = { active: boolean; strength: number };
-export type AimChannel = { x: number; y: number };
+/** 没有手 / 还没结论时的逐指占位值 */
+const NO_PHASES: Record<FingerName, FingerPhase> = {
+  thumb: "unknown",
+  index: "unknown",
+  middle: "unknown",
+  ring: "unknown",
+  pinky: "unknown",
+};
 
 /**
  * 手势总线：一个稳定的可变对象，充当"跨组件 ref"。
- * - useHandGestures 写入手势通道
- * - PhotoCards 写入 aimHit / focusActive
+ * - useHandGestures 写入姿态
+ * - PhotoCards 写入 focusActive
  * - SceneMotion 写入 rotation / scatter / uDim
  * - 渲染组件每帧只读，不 setState
  */
 export type GestureBus = {
-  /** 通道 1：捏合（聚散 / 画廊） */
-  pinchRef: { current: PinchChannel };
-  /** 通道 2：食指指尖 NDC，仅用于瞄准 */
-  aimRef: { current: AimChannel };
+  /** 五指姿态（已去抖）→ 张掌=树 / 握拳=画廊 / 仅食指=聚焦最近那张 */
+  pose: HandPose;
+  /** 逐指状态（已去抖），HUD 骨架用 */
+  fingerPhases: Record<FingerName, FingerPhase>;
+
   handPresentRef: { current: boolean };
 
-  /** 最近一次检测到手的时间戳，用于 IDLE / 退出聚焦判定 */
-  lastSeenAt: number;
-  pinchDistance: number;
   landmarks: Landmark[] | null;
-  inferenceFps: number;
 
   status: HandStatus;
   message: string;
@@ -93,8 +96,6 @@ export type GestureBus = {
   uDim: number;
   /** 是否处于卡片聚焦（PhotoCards 写） */
   focusActive: boolean;
-  /** 食指当前是否命中某张卡片（PhotoCards 写） */
-  aimHit: boolean;
   /** 状态机当前状态（仅用于 HUD 展示与调试） */
   gestureState: GestureState;
 
@@ -105,14 +106,12 @@ export type GestureBus = {
 
 export function createGestureBus(): GestureBus {
   return {
-    pinchRef: { current: { active: false, strength: 0 } },
-    aimRef: { current: { x: 0, y: 0 } },
+    pose: "NONE",
+    fingerPhases: { ...NO_PHASES },
+
     handPresentRef: { current: false },
 
-    lastSeenAt: 0,
-    pinchDistance: 1,
     landmarks: null,
-    inferenceFps: 0,
 
     status: "idle",
     message: "",
@@ -124,7 +123,6 @@ export function createGestureBus(): GestureBus {
     scatterT: 1,
     uDim: 1,
     focusActive: false,
-    aimHit: false,
     gestureState: "IDLE",
 
     start: async () => {},
@@ -146,10 +144,9 @@ export function useHandGestures(bus: GestureBus) {
   const startingRef = useRef(false);
   const aliveRef = useRef(true);
 
-  const detectorRef = useRef(createPinchDetector());
+  const detectorRef = useRef(createPoseDetector());
   const lastInferRef = useRef(0);
   const lastVideoTimeRef = useRef(-1);
-  const fpsRef = useRef({ frames: 0, since: 0 });
 
   const parkVideo = useCallback(() => {
     const v = bus.videoEl;
@@ -166,11 +163,10 @@ export function useHandGestures(bus: GestureBus) {
   }, []);
 
   const resetGesture = useCallback(() => {
-    bus.pinchRef.current.active = false;
-    bus.pinchRef.current.strength = 0;
     bus.handPresentRef.current = false;
     bus.landmarks = null;
-    bus.pinchDistance = 1;
+    bus.pose = "NONE";
+    bus.fingerPhases = { ...NO_PHASES };
     detectorRef.current.reset();
   }, [bus]);
 
@@ -242,42 +238,33 @@ export function useHandGestures(bus: GestureBus) {
       return;
     }
 
-    // 推理帧率统计
-    const f = fpsRef.current;
-    f.frames += 1;
-    if (!f.since) f.since = now;
-    else if (now - f.since >= 1000) {
-      bus.inferenceFps = Math.round((f.frames * 1000) / (now - f.since));
-      f.frames = 0;
-      f.since = now;
-    }
-
     const hand = result.landmarks?.[0];
+    const world = result.worldLandmarks?.[0];
+    // 新版字段是 handedness，旧版是 handednesses；两个都兜一下，拿不到就当 1（放行）
+    const score =
+      result.handedness?.[0]?.[0]?.score ?? result.handednesses?.[0]?.[0]?.score ?? 1;
+
+    /* ---------------- 可信度门控：低置信 / 手太小 → 当作没手 ----------------
+       手性置信度低（半出画、运动模糊）或手掌归一化尺寸过小（离镜头太远）时，
+       关键点会抖成"随机姿势"，宁可走丢手宽限，也不让它在树 / 画廊之间乱切。 */
+    const trusted =
+      !!hand && score >= POSE.MIN_HAND_SCORE && palmSize(hand) >= POSE.MIN_PALM_SIZE;
+
+    /* ---------------- 通道：五指姿态 ---------------- */
+    // 优先用 worldLandmarks（米制 3D）：手指指向相机时不会被透视前缩误判成弯曲
+    const geometry = trusted ? (world && world.length >= 21 ? world : hand) : null;
+    const frame = detectorRef.current.update(geometry);
+    bus.pose = frame.pose;
+    bus.fingerPhases = frame.fingers;
+    bus.handPresentRef.current = trusted;
+
     if (!hand) {
-      bus.handPresentRef.current = false;
       bus.landmarks = null;
-      bus.pinchRef.current.active = false;
-      bus.pinchRef.current.strength = 0;
-      detectorRef.current.reset();
       return;
     }
 
-    /* ---------------- 通道 1：捏合（landmark 4 ↔ 8） ---------------- */
-    const tip = hand[INDEX_TIP];
-    const thumb = hand[THUMB_TIP];
-    const pinchDistance = distance2D(tip, thumb);
-    const active = detectorRef.current.update(pinchDistance);
-
+    // 骨架预览始终跟随真实检测结果（低置信也画，方便用户调整手的位置）
     bus.landmarks = hand.map((p) => ({ x: p.x, y: p.y, z: p.z }));
-    bus.pinchDistance = pinchDistance;
-    bus.pinchRef.current.active = active;
-    bus.pinchRef.current.strength = pinchStrength(pinchDistance);
-    bus.handPresentRef.current = true;
-    bus.lastSeenAt = now;
-
-    /* ---------------- 通道 2：食指指尖 NDC（仅瞄准） -------------- */
-    bus.aimRef.current.x = clamp(tip.x * 2 - 1, -1.5, 1.5);
-    bus.aimRef.current.y = clamp(-(tip.y * 2 - 1), -1.5, 1.5);
   }, [bus]);
 
   /* ------------------------------ start ----------------------------- */
@@ -379,13 +366,4 @@ export function useHandGestures(bus: GestureBus) {
       bus.videoEl = null;
     };
   }, [bus, stopLoop]);
-
-  return {
-    pinchRef: bus.pinchRef,
-    aimRef: bus.aimRef,
-    handPresentRef: bus.handPresentRef,
-    start,
-    stop,
-    parkVideo,
-  };
 }
