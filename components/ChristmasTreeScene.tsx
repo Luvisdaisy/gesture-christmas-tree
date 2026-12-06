@@ -24,6 +24,7 @@ import ParticleTree from "./ParticleTree";
 import PhotoCards from "./PhotoCards";
 import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
+import { preloadGestureAssets } from "@/lib/gestureAssets";
 import { damp } from "@/lib/gestureMath";
 import {
   resolveGestureState,
@@ -243,6 +244,13 @@ export default function ChristmasTreeScene() {
   const urls = useMemo(() => cards.map((c) => c.url), [cards]);
 
   const bloomRef = useRef<BloomEffect | null>(null);
+
+  /* ---------------- 首屏预热：空闲时把手势资源灌进 HTTP 缓存 ----------------
+     设置卡在页面加载 900ms 后自动弹出，用户几乎立刻就会点"开启手势控制"，
+     那时再去下 11MB 就太晚了。这里趁渲染稳定后的空闲窗口先拉一遍。 */
+  useEffect(() => {
+    preloadGestureAssets();
+  }, []);
 
   const degrade = useCallback(() => {
     // 单向：只降不升，避免在阈值附近反复横跳

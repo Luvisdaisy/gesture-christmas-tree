@@ -111,6 +111,8 @@ export default function GestureOverlay({
   const [showCam, setShowCam] = useState(false);
   const [status, setStatus] = useState<HandStatus>(bus.status);
   const [message, setMessage] = useState(bus.message);
+  const [progress, setProgress] = useState<number | null>(bus.progress);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [handPresent, setHandPresent] = useState(false);
   const [pose, setPose] = useState<HandPose>("NONE");
   /** 昵称（可为空串）；null 表示还没读到（SSR 兜底） */
@@ -204,6 +206,8 @@ export default function GestureOverlay({
     const id = window.setInterval(() => {
       setStatus((prev) => (prev === bus.status ? prev : bus.status));
       setMessage((prev) => (prev === bus.message ? prev : bus.message));
+      setProgress((prev) => (prev === bus.progress ? prev : bus.progress));
+      setVideoEl((prev) => (prev === bus.videoEl ? prev : bus.videoEl));
       setHandPresent((prev) => {
         const next = bus.handPresentRef.current;
         return prev === next ? prev : next;
@@ -213,22 +217,23 @@ export default function GestureOverlay({
     return () => window.clearInterval(id);
   }, [bus]);
 
-  /* ---------------- 摄像头预览：把 video 挪进小窗 ---------------- */
+  /* ---------------- 摄像头预览：把 video 挪进小窗 ----------------
+     video 是引擎异步创建的，所以依赖 videoEl 而不是只依赖 status：
+     加载中预览窗先出现，video 一到就自动接进去。 */
   useEffect(() => {
-    const video = bus.videoEl;
     const box = camBox.current;
     if (!showCam) {
-      if (video) bus.parkVideo();
+      if (videoEl) bus.parkVideo();
       return;
     }
-    if (!video || !box) return;
-    video.style.cssText =
+    if (!videoEl || !box) return;
+    videoEl.style.cssText =
       "width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#000;";
-    box.appendChild(video);
+    box.appendChild(videoEl);
     return () => {
       bus.parkVideo();
     };
-  }, [showCam, status, bus]);
+  }, [showCam, videoEl, bus]);
 
   /* ---------------- 预览骨架：只在开启预览时跑 rAF ---------------- */
   useEffect(() => {
@@ -293,15 +298,15 @@ export default function GestureOverlay({
     return () => cancelAnimationFrame(raf);
   }, [showCam, bus]);
 
-  const toggleCamera = useCallback(async () => {
-    if (bus.status !== "running") {
-      await bus.start();
-      setShowCam(true);
-      setStatus(bus.status);
-      setMessage(bus.message);
+  const toggleCamera = useCallback(() => {
+    if (bus.status === "running") {
+      setShowCam((v) => !v);
       return;
     }
-    setShowCam((v) => !v);
+    // 不 await：模型可能还要几十秒，先把预览窗打开、把进度显示出来，
+    // 期间场景的拖拽 / 上传照片照常可用。
+    void bus.start();
+    setShowCam(true);
   }, [bus]);
 
   const pickFiles = useCallback(() => fileRef.current?.click(), []);
@@ -330,7 +335,7 @@ export default function GestureOverlay({
           <IconButton
             label={showCam ? "隐藏摄像头预览" : "呼出摄像头预览"}
             active={showCam}
-            onClick={() => void toggleCamera()}
+            onClick={toggleCamera}
           >
             <CameraIcon />
             <span
@@ -375,8 +380,8 @@ export default function GestureOverlay({
                 className="absolute inset-0 h-full w-full"
               />
               {status !== "running" && (
-                <div className="absolute inset-0 flex items-center justify-center text-[11px] text-white/45">
-                  {STATUS_TEXT[status]}
+                <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-[11px] text-white/45">
+                  {status === "loading" ? message : STATUS_TEXT[status]}
                 </div>
               )}
               <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[9px] uppercase tracking-[0.18em] text-white/65">
@@ -471,20 +476,62 @@ export default function GestureOverlay({
           </div>
         </div>
 
-        {/* ---------------- 失败提示 ---------------- */}
-        {needsAttention && (
+        {/* ---------------- 加载中：不挡场景，只报进度 ----------------
+            模型没准备好之前，树 / 拖拽 / 上传照片都照常可用，
+            所以这里只是一个小卡片，不遮罩、不锁交互。 */}
+        {status === "loading" && (
           <div
-            className="pointer-events-auto absolute bottom-[96px] left-1/2 -translate-x-1/2 animate-fade-in rounded-full border border-red-400/20 bg-red-400/[0.06] px-4 py-2 text-[11px] text-red-200/80 backdrop-blur"
+            className="pointer-events-auto absolute bottom-[96px] left-1/2 flex w-[min(92vw,360px)] -translate-x-1/2 animate-fade-in flex-col gap-2 rounded-2xl border border-white/10 bg-black/55 px-4 py-3 backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            {message}
-            <button
-              type="button"
-              onClick={() => void bus.start()}
-              className="ml-3 text-gold/80 underline underline-offset-2 hover:text-gold"
-            >
-              重试
-            </button>
+            <div className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 shrink-0 animate-pulse-dot rounded-full bg-gold" />
+              <span className="flex-1 truncate text-[11px] text-white/65">
+                {message}
+              </span>
+              <button
+                type="button"
+                onClick={() => bus.stop()}
+                className="shrink-0 text-[10.5px] text-white/35 underline decoration-white/20 underline-offset-2 transition hover:text-white/70"
+              >
+                取消
+              </button>
+            </div>
+            <div className="h-[2px] w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className={`h-full rounded-full bg-gold/70 transition-[width] duration-300 ${
+                  progress === null ? "animate-pulse" : ""
+                }`}
+                style={{ width: `${Math.round((progress ?? 0.35) * 100)}%` }}
+              />
+            </div>
+            <p className="text-[10px] leading-[1.5] text-white/28">
+              场景可以先照常玩，准备好后手势自动生效
+            </p>
+          </div>
+        )}
+
+        {/* ---------------- 失败提示：说清楚 + 给重试 ---------------- */}
+        {needsAttention && (
+          <div
+            className="pointer-events-auto absolute bottom-[96px] left-1/2 flex w-[min(92vw,400px)] -translate-x-1/2 animate-fade-in flex-col gap-2.5 rounded-2xl border border-red-400/25 bg-[#1a0d0d]/85 px-4 py-3 backdrop-blur-md"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <p className="text-[11px] leading-[1.6] text-red-200/85">{message}</p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void bus.start()}
+                className="rounded-full border border-gold/40 bg-gold/10 px-3.5 py-1.5 text-[11px] tracking-[0.06em] text-gold/90 transition hover:border-gold/70 hover:bg-gold/20"
+              >
+                重试
+              </button>
+              <span className="text-[10px] leading-[1.5] text-white/30">
+                {status === "denied"
+                  ? "在地址栏允许摄像头后点重试"
+                  : "检查网络后点重试，已下载的部分不会重复下载"}
+              </span>
+            </div>
           </div>
         )}
       </div>

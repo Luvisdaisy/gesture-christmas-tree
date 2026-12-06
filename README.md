@@ -20,7 +20,7 @@
 | --- | --- |
 | 框架 | Next.js 15 (App Router) + TypeScript，3D 场景纯 CSR（`dynamic(..., { ssr: false })`） |
 | 3D | React Three Fiber 9 + @react-three/drei + @react-three/postprocessing |
-| 手势 | @mediapipe/tasks-vision（HandLandmarker，WASM 走 CDN） |
+| 手势 | @mediapipe/tasks-vision（HandLandmarker，WASM / 模型自托管 + 首屏预热） |
 | 样式 | Tailwind CSS（只用于 HUD / 引导层 / 上传按钮） |
 | 状态 | 不用任何状态库：一个可变的 `GestureBus` 对象充当跨组件 ref |
 
@@ -219,25 +219,50 @@ console.log(b.gestureState, b.scatterT, b.sceneRotationY, b.rotationVelocity, b.
 
 生产构建不包含这段。
 
-## MediaPipe WASM 与 Vercel 部署
+## MediaPipe WASM / 模型：自托管 + 首屏预热
 
-WASM 默认从 CDN 加载：
+**资源全部自托管，不走境外 CDN。** 首访要下 ~11MB（wasm 3.25MB br + 模型 7.46MB），
+走 jsDelivr / Google 存储等于跨境拉大文件，弱网下能拖到 40–90s——用户看到的就是
+"手势初始化失败"。现在改成同源静态资源，配合长缓存，第二个访客基本 0 等待。
 
 ```
-https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm
+public/wasm/1.3.0/vision_wasm_internal.js      ← 来自 node_modules/@mediapipe/tasks-vision/wasm/
+public/wasm/1.3.0/vision_wasm_internal.wasm
+public/models/hand_landmarker-float16-1.task   ← hand_landmarker float16 v1
 ```
 
-`@mediapipe/tasks-vision` 只在客户端 `await import()`，`HandTracker` 是 `"use client"`，WASM / 模型不会进入 Serverless Function 的 trace，不会触发 Vercel 的 50MB 限制。
+地址集中在 `lib/gestureAssets.ts`：
 
-访问不了 jsDelivr 时改用本地静态资源（代码内置 `/wasm` 作为第二候选，失败自动回退）：
+- `WASM_SOURCES` / `MODEL_SOURCES`：**自托管优先，CDN 兜底**（部署漏拷 `public/` 也不至于全挂）。
+- `preloadGestureAssets()`：`requestIdleCallback` 里把三个文件灌进 HTTP 缓存；
+  省流量模式 / 2G 网络自动跳过。任一失败静默放弃，不影响页面。
+- `getPrefetchProgress()`：读流累计字节数算百分比，供加载卡片显示进度。
+- `waitForPrefetch()`：点"开启手势控制"时先等预热落地，避免 MediaPipe 对同一个
+  URL 再发一次请求、白下 11MB。
+
+`next.config.mjs` 给这两个前缀加了 `Cache-Control: public, max-age=31536000, immutable`。
+**目录 / 文件名带版本号是必须的**：`immutable` 不可刷新，换 `@mediapipe/tasks-vision`
+版本时必须新建 `public/wasm/<新版本>/` 并改 `MP_VERSION`，否则老用户永远拿到旧 wasm。
+
+升级步骤：
 
 ```bash
-mkdir -p public/wasm
-cp node_modules/@mediapipe/tasks-vision/wasm/* public/wasm/
+mkdir -p public/wasm/<新版本>
+cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.{js,wasm} public/wasm/<新版本>/
+# 再改 lib/gestureAssets.ts 的 MP_VERSION
 ```
 
-模型文件 `hand_landmarker.task` 来自
-`https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`，如需完全离线，下载到 `public/models/` 并改 `hooks/useHandGestures.ts` 的 `MODEL_URL`。
+`@mediapipe/tasks-vision` 只在客户端 `await import()`，`HandTracker` 是 `"use client"`，
+WASM / 模型是 `public/` 静态文件，不会进入 Serverless Function 的 trace，不触发 Vercel 的 50MB 限制。
+
+### 加载与失败的体验约束
+
+- **加载不阻塞**：模型准备期间树 / 拖拽 / 上传照片全部照常可用，只弹一个底部小卡片
+  报进度（带"取消"），不遮罩、不锁交互。
+- **有进度**：预热还在跑时显示"正在下载手势模型 42%"。
+- **有超时**：模型阶段 60s 超时（`MODEL_TIMEOUT_MS`），不会无限挂着。
+- **有报错 + 重试**：失败时底部给一句人话（区分权限 / 网络 / 浏览器不支持）+「重试」按钮；
+  重试会作废上一次尝试重新来（`attemptRef` 序号，不再是布尔锁）。
 
 部署：推到 GitHub → Vercel New Project → Framework 自动识别 Next.js，无需 `vercel.json`、无需自定义 Serverless Function → 每次 push 自动部署。
 
