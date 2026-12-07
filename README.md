@@ -8,19 +8,6 @@
 - **握拳**：照片落到正对镜头的水平画廊自动轮播，粒子散成星云；
 - **只伸食指**：聚焦离镜头最近的那张照片，张掌或握拳退出。
 
-在线体验：<https://christmas-tree.haotiantzz.me/>（摄像头需要 HTTPS 或 localhost）
-
-| 环绕模式 | 画廊模式 |
-| --- | --- |
-| ![环绕](docs/preview-ring.jpg) | ![画廊](docs/preview-gallery.jpg) |
-
-- 全部计算在浏览器本地完成：手势推理、自转、画廊滚动、纹理合成，不上传任何画面。
-- 节奏随照片数量自适应：自转「越少越快」（1 张 9 秒一圈，12 张 52 秒），画廊「越多越快」，切换有阻尼过渡不跳速。
-- 摄像头画面默认不可见，只有主动点开右上角相机按钮才显示预览。
-- 字体、手势 WASM 与模型均同源自托管，不依赖境外 CDN；首次进入填一个昵称（可留空），存在 localStorage。
-
-技术细节见 [docs/TECHNICAL.md](docs/TECHNICAL.md)，提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
 ## 快速开始
 
 ```bash
@@ -29,11 +16,6 @@ npm run dev      # http://localhost:3000
 npm run build    # 生产构建
 npm start        # 运行生产包
 ```
-
-首次打开会先要求填昵称（可留空），随后弹出设置卡：开手势控制 → 允许摄像头即可。没有摄像头时可用鼠标拖拽旋转。
-
-> `next build` 会整体重写 `.next/`。dev 正在跑时请换目录构建：`NEXT_DIST_DIR=.next-build npm run build`；已经冲突就 `rm -rf .next` 后重启 dev。
-> 在 WorkBuddy 终端里跑 dev/build 需加 `env -u NODE_OPTIONS`（注入的 fs shim 会让 `mkdir .next/static/development` 报 EIO）。
 
 ## 目录结构
 
@@ -70,4 +52,4 @@ docs/
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 田昊天
+[MIT](LICENSE) © 2026 Haotian Tian
