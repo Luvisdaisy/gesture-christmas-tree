@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Gesture-controlled 3D particle Christmas tree — React Three Fiber + MediaPipe",
+  "license": "MIT",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
