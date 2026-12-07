@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,7 +28,12 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-CN">
-      <body className="bg-night antialiased">{children}</body>
+      <body className="bg-night antialiased">
+        {children}
+        {/* Vercel Web Analytics：自动上报 pageview，需在 Vercel 项目的
+            Analytics 面板里开启 Web Analytics 才能看到数据 */}
+        <Analytics />
+      </body>
     </html>
   );
 }

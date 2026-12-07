@@ -50,6 +50,14 @@ docs/
   TECHNICAL.md              # 技术细节与验收对照
 ```
 
+## 访问统计
+
+布局里挂了 Vercel Web Analytics（`<Analytics />`，来自 `@vercel/analytics/next`），部署后自动上报 pageview。
+
+- 需要在 Vercel 项目 **Analytics** 面板中点击 **Enable / 开启 Web Analytics**，否则脚本 404、数据为空；
+- 本地开发只打印调试信息，不会写入统计；
+- 广告拦截插件会挡住 `/_vercel/insights/script.js`，属正常现象。
+
 ## 许可证
 
 [MIT](LICENSE) © 2026 Haotian Tian
