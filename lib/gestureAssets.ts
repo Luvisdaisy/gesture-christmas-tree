@@ -8,13 +8,13 @@
  * 为什么自托管（`public/wasm` + `public/models`）：
  * 首访要下 ~11MB（wasm 3.25MB br + 模型 7.46MB）。走 jsDelivr / Google
  * 存储等于跨境拉大文件，弱网下能拖到 40–90s，用户看到的就是"手势初始化
- * 失败"。放同源之后走的是站点自己的 CDN，且能被 `Cache-Control: immutable`
- * 长缓存住，第二个访客基本 0 等待。
+ * 失败"。放同源之后走的是站点自己的 CDN，且能被长缓存住（见 next.config.mjs
+ * 的 `Cache-Control`：7 天，不用 immutable），第二个访客基本 0 等待。
  *
  * 换 @mediapipe/tasks-vision 版本时要同步：
  * 1. `public/wasm/<新版本>/` 放新版的 `vision_wasm_internal.{js,wasm}`
  * 2. 改下面的 `MP_VERSION`
- * 目录带版本号是故意的：`immutable` 缓存不可刷新，换版本必须换 URL。
+ * 目录带版本号是故意的：缓存不可按 URL 刷新，换版本必须换 URL。
  */
 
 /** 与 package.json 中 @mediapipe/tasks-vision 版本保持一致 */

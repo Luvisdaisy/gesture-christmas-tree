@@ -12,16 +12,26 @@ const nextConfig = {
   // 不做任何 @mediapipe/tasks-vision 的服务端打包配置，避免 WASM 进入
   // Serverless Function trace 而触发 Vercel 50MB 限制。
   //
-  // 这两个目录是"大文件 + 内容不变"，必须长缓存：默认 public/ 的响应头是
-  // max-age=0，等于每次回访都重新校验 / 重新下载 11MB。
-  // 文件名 / 目录带版本号，所以 immutable 是安全的（换版本必须换 URL）。
+  // 这两个目录是"大文件 + 内容不变"：默认 public/ 的响应头是 max-age=0，
+  // 等于每次回访都重新校验 / 重新下载 11MB，所以要显式给缓存。
+  //
+  // 但**不要**用 `immutable` / 一年 TTL：资源目录带版本号且确定不换版本，
+  // immutable 的唯一作用就是"这一年别回来问我"，代价是 11MB（br 传输后
+  // 体积）常驻用户磁盘、永不失效。这里改成 7 天：
+  // - 7 天内回访：直接命中磁盘缓存，零请求、零流量；
+  // - 7 天后：条目变 stale，浏览器配额清理时会优先淘汰它，不会长期赖着；
+  //   再次使用手势时重新下载（注意：这是"允许回收"，不是"保证立刻删"）。
+  // 想让回收更积极就调小 max-age，代价是手势用户重下 11MB 的频率变高。
   async headers() {
-    const immutable = [
-      { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+    const assetCache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=604800", // 7 天
+      },
     ];
     return [
-      { source: "/wasm/:path*", headers: immutable },
-      { source: "/models/:path*", headers: immutable },
+      { source: "/wasm/:path*", headers: assetCache },
+      { source: "/models/:path*", headers: assetCache },
     ];
   },
   images: {
