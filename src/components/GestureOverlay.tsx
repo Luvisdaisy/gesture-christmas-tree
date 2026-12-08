@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * GestureOverlay.tsx
  * ------------------------------------------------------------------
@@ -15,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GestureBus, HandStatus } from "@/hooks/useHandGestures";
 import type { FingerName, HandPose } from "@/lib/fingerPose";
-import BrandMark, { NICK_MAX, brandScriptFont } from "./BrandMark";
+import BrandMark, { NICK_MAX } from "./BrandMark";
 import type { CardItem } from "@/hooks/useImageUpload";
 
 const GUIDE_KEY = "xmas-gesture-guide-v1";
@@ -551,7 +549,7 @@ export default function GestureOverlay({
             onPointerDown={(e) => e.stopPropagation()}
           >
             <p
-              className={`${brandScriptFont.className} brand-script brand-script-compact whitespace-nowrap`}
+              className="brand-script brand-script-compact whitespace-nowrap"
             >
               Merry Christmas
             </p>
