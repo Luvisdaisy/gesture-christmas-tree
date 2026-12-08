@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * lib/gestureAssets.ts
  * ------------------------------------------------------------------
@@ -8,7 +6,7 @@
  * 为什么自托管（`public/wasm` + `public/models`）：
  * 首访要下 ~11MB（wasm 3.25MB br + 模型 7.46MB）。走 jsDelivr / Google
  * 存储等于跨境拉大文件，弱网下能拖到 40–90s，用户看到的就是"手势初始化
- * 失败"。放同源之后走的是站点自己的 CDN，且能被长缓存住（见 next.config.mjs
+ * 失败"。放同源之后走的是站点自己的 CDN，且能被长缓存住（见 vercel.json
  * 的 `Cache-Control`：30 天，不用 immutable）。
  *
  * 什么时候下：**只在用户主动开启手势时**（`useHandGestures.start()` 里调

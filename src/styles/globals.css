@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---------------- 自托管字体（SIL OFL，许可证见 public/fonts/） ----------------
+   原来是 next/font/local 在构建期生成 @font-face；Astro 里直接写死，文件放
+   public/fonts/ 用固定路径 —— 少一层构建魔法，CDN 上也更好命中缓存。
+   - Brand Script：Lugrasimo，只覆盖拉丁字母，首屏可见 → 在 index.astro 里预加载
+   - Brand Nick：ZCOOL KuaiLe，单文件 851KB，**不预加载**，只有真渲染昵称才取 */
+@font-face {
+  font-family: "Brand Script";
+  src: url("/fonts/Lugrasimo-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Brand Nick";
+  src: url("/fonts/ZCOOLKuaiLe-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --night: #04070a;
 }
@@ -94,6 +115,7 @@ canvas {
    Lugrasimo 每个字符比常见花体宽不少（整串 ≈9.2em），所以 vw 系数按"整串能塞进
    一行、且不压到右上角工具栏"来标定：窄屏下限 22px，宽屏上限 76px。 */
 .brand-script {
+  font-family: "Brand Script", system-ui, sans-serif;
   font-size: clamp(22px, 6.4vw, 60px);
   /* 1.2 而不是 1.05：花字有较长的下行笔画，行高太紧会压到下面那行昵称 */
   line-height: 1.2;
@@ -125,10 +147,12 @@ canvas {
 }
 
 /* 第二行：昵称。纯白实色、字号明显小于花字（约 0.5 倍）；
-   字体由 next/font/local 的 ZCOOL KuaiLe 提供（中英文同一字族），
+   字体由 @font-face 的 Brand Nick（ZCOOL KuaiLe，中英文同一字族）提供，
    这里只负责颜色与斜势。汉字字体没有斜体字面，font-style: italic 在部分浏览器里
    不会合成倾斜，所以用 skew 保证一定呈现斜势，中英文表现一致。 */
 .brand-name {
+  font-family: "Brand Nick", "PingFang SC", "Microsoft YaHei", system-ui,
+    sans-serif;
   font-size: clamp(14px, 3.2vw, 44px);
   font-weight: 400;
   line-height: 1.2;
@@ -148,3 +172,74 @@ input.brand-name {
   -webkit-text-fill-color: #ffffff;
   text-shadow: none;
 }
+
+/* ---------------- 静态加载屏 ----------------
+   与 Next 版本的关键差别：这块是 index.astro 里的真 HTML，首字节就有，
+   JS 到达之前就能看见（Next 版是 dynamic() 的 loading 回退，必须先下到
+   chunk 才会出现）。Canvas 建好后由 ChristmasTreeScene 打 data-done 淡出。 */
+.boot-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--night);
+  transition: opacity 380ms ease-out;
+}
+
+.boot-screen[data-done="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.boot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #f5c542;
+  animation: boot-pulse 1.6s ease-in-out infinite;
+}
+
+.boot-inner p {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+@keyframes boot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-dot {
+    animation: none;
+  }
+}
+
+/* 禁用 JS 时至少说明一句（Next 版这里是纯空白页） */
+.noscript-note {
+  position: fixed;
+  inset: auto 0 12% 0;
+  z-index: 70;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.4);
+}
+

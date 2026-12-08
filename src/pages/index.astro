@@ -1,0 +1,68 @@
+---
+/**
+ * 唯一页面：一块 React island。
+ *
+ * 与 Next 版本的差别：
+ * - 这里是**真的 HTML**，不是 CSR 出来的空壳：加载屏、noscript 提示、OG 标签
+ *   都在首字节里，弱网/禁用 JS 时也有东西可看。
+ * - 页面本身不渲染任何 3D 内容（WebGL / 摄像头 / MediaPipe 全在浏览器端），
+ *   所以用 client:only="react" 直接跳过 SSR，不需要再写 dynamic(ssr:false)。
+ */
+import Analytics from "@vercel/analytics/astro";
+import SpeedInsights from "@vercel/speed-insights/astro";
+import ChristmasTreeScene from "@/components/ChristmasTreeScene";
+import "@/styles/globals.css";
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta name="theme-color" content="#04070A" />
+    <title>ChristmasTree</title>
+    <meta
+      name="description"
+      content="45,000 粒子的 3D 光影圣诞树与照片画廊：张开五指回到圣诞树，握拳让照片铺成水平画廊，只伸食指悬停即可放大查看。"
+    />
+    <meta property="og:title" content="ChristmasTree" />
+    <meta
+      property="og:description"
+      content="45,000 粒子 · 手势画廊 · 照片聚焦"
+    />
+    <meta property="og:type" content="website" />
+
+    {/* 花字字体（品牌区首屏可见）预加载；851KB 的中文昵称字体**不**预加载，
+        只有真的渲染昵称时才取，空昵称零请求 —— 与 next/font 的 preload 语义一致 */}
+    <link
+      rel="preload"
+      href="/fonts/Lugrasimo-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+  </head>
+  <body class="bg-night antialiased">
+    {/* 静态加载屏：JS 到达之前就能看见，Canvas 建好后由场景淡出移除 */}
+    <div id="boot-screen" class="boot-screen">
+      <div class="boot-inner">
+        <span class="boot-dot"></span>
+        <p>lighting up</p>
+      </div>
+    </div>
+
+    <ChristmasTreeScene client:only="react" />
+
+    <noscript>
+      <div class="noscript-note">
+        这场圣诞树需要 JavaScript 与 WebGL 才能点亮。
+      </div>
+    </noscript>
+
+    <Analytics />
+    <SpeedInsights />
+  </body>
+</html>

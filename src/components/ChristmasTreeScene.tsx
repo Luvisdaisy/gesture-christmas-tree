@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * ChristmasTreeScene.tsx
  * ------------------------------------------------------------------
@@ -50,6 +48,18 @@ function isMobileEnv() {
   const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
   const narrow = window.innerWidth < 820;
   return coarse || narrow;
+}
+
+/**
+ * 撤掉 index.astro 里的静态加载屏。
+ * 它是纯 HTML（首字节就有），这里只在 WebGL 真正出画之后淡出并移除，
+ * 避免"JS 到了但还没画第一帧"那一下黑场。
+ */
+function dismissBootScreen() {
+  const el = document.getElementById("boot-screen");
+  if (!el) return;
+  el.dataset.done = "true";
+  window.setTimeout(() => el.remove(), 420);
 }
 
 /* ------------------------------------------------------------------ */
@@ -315,6 +325,10 @@ export default function ChristmasTreeScene() {
         camera={{ position: [0, 4, 20], fov: 50, near: 0.1, far: 120 }}
         onCreated={({ gl }) => {
           gl.setClearColor("#04070a", 1);
+          // 连续两帧之后再撤加载屏：确保画面上真的有东西了
+          requestAnimationFrame(() =>
+            requestAnimationFrame(dismissBootScreen),
+          );
         }}
       >
         <ColorBackground />
