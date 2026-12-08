@@ -5,6 +5,9 @@
   "description": "Gesture-controlled 3D particle Christmas tree — React Three Fiber + MediaPipe, Astro static shell",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
