@@ -24,7 +24,6 @@ import ParticleTree from "./ParticleTree";
 import PhotoCards from "./PhotoCards";
 import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
-import { preloadGestureAssets } from "@/lib/gestureAssets";
 import { damp } from "@/lib/gestureMath";
 import {
   resolveGestureState,
@@ -245,13 +244,10 @@ export default function ChristmasTreeScene() {
 
   const bloomRef = useRef<BloomEffect | null>(null);
 
-  /* ---------------- 首屏预热：空闲时把手势资源灌进 HTTP 缓存 ----------------
-     设置卡在页面加载 900ms 后自动弹出，用户几乎立刻就会点"开启手势控制"，
-     那时再去下 11MB 就太晚了。这里趁渲染稳定后的空闲窗口先拉一遍。 */
-  useEffect(() => {
-    preloadGestureAssets();
-  }, []);
-
+  /* ---------------- 手势资源：不预热 ----------------
+     11MB 的 wasm + 模型只在用户**主动**点"开启手势控制"/摄像头预览时才下载
+     （见 useHandGestures 的 start()）。首屏偷偷预热等于给每个只看一眼的
+     访客塞 11MB，流量和磁盘占用都不划算。 */
   const degrade = useCallback(() => {
     // 单向：只降不升，避免在阈值附近反复横跳
     setQuality((q) => Math.min(QUALITY_STEPS.length - 1, q + 1));

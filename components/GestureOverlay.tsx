@@ -689,6 +689,13 @@ export default function GestureOverlay({
                 </>
               )}
             </div>
+
+            {/* 首次开启要下 11MB 模型：先说清楚，别让用户以为卡死了 */}
+            {status !== "running" && (
+              <p className="mt-3 text-center text-[10px] leading-[1.7] text-white/22">
+                首次开启需下载约 11MB 手势模型，之后会缓存 30 天
+              </p>
+            )}
           </div>
         </div>
       )}

@@ -29,6 +29,7 @@ import { POSE } from "@/lib/constants";
 import {
   getPrefetchProgress,
   MODEL_SOURCES,
+  preloadGestureAssets,
   WASM_SOURCES,
   waitForPrefetch,
 } from "@/lib/gestureAssets";
@@ -331,6 +332,11 @@ export function useHandGestures(bus: GestureBus) {
   /* ------------------------------ start ----------------------------- */
   const start = useCallback(async () => {
     if (bus.status === "running") return;
+
+    // 用户主动开启手势（点"开启手势控制"/呼出摄像头/错误重试）时才下载
+    // 11MB 的 wasm + 模型：不再首屏预热，避免给只看一眼的访客白送流量。
+    // 放在这里而不是各个按钮上，是因为所有入口最终都走 start()。
+    preloadGestureAssets();
 
     // 新尝试：让上一次（可能还卡在下载里）的尝试自行作废，重试才有意义
     const attempt = ++attemptRef.current;
