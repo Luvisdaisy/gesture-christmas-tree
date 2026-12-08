@@ -2,7 +2,7 @@
  * GestureOverlay.tsx
  * ------------------------------------------------------------------
  * 极简 HUD：
- * - 首次进入的手势引导浮层（localStorage 记住，不再自动弹）
+ * - 首次进入的「指引」卡片（localStorage 记住，不再自动弹；昵称也在这张卡里维护）
  * - 右上角小按钮：呼出/隐藏摄像头预览（含关键点骨架，可选透明化工具）
  * - 上传按钮 + 极简图片管理
  * - 剩余空间全部留给 3D 场景
@@ -27,16 +27,6 @@ function readNickname(): string | null {
     return v === null ? "" : v.slice(0, NICK_MAX);
   } catch {
     return "";
-  }
-}
-
-/** 是否需要弹昵称：只有"从没存过"才问，空串也算答过 */
-function shouldAskName(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(NICK_KEY) === null;
-  } catch {
-    return true;
   }
 }
 
@@ -115,19 +105,18 @@ export default function GestureOverlay({
   const [pose, setPose] = useState<HandPose>("NONE");
   /** 昵称（可为空串）；null 表示还没读到（SSR 兜底） */
   const [nickname, setNickname] = useState<string | null>(readNickname);
-  const [askName, setAskName] = useState<boolean>(shouldAskName);
+  /** 「指引」卡里昵称输入框的草稿值（卡片打开时同步为当前昵称） */
   const [nameDraft, setNameDraft] = useState("");
 
   const fileRef = useRef<HTMLInputElement>(null);
   const camBox = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  /* ---------------- 昵称：首次进入要求填一个（可留空） ---------------- */
-  // 正常路径已在 useState 初始化时读到；这里只兜底 SSR / 极端情况
+  /* ---------------- 昵称：只有「指引」卡里一个入口 ----------------
+     正常路径已在 useState 初始化时读到；这里只兜底 SSR / 极端情况 */
   useEffect(() => {
     if (nickname !== null) return;
     setNickname(readNickname() ?? "");
-    setAskName(shouldAskName());
   }, [nickname]);
 
   const saveNickname = useCallback((value: string) => {
@@ -140,30 +129,21 @@ export default function GestureOverlay({
     }
   }, []);
 
-  const finishName = useCallback(
-    (value: string) => {
-      saveNickname(value.slice(0, NICK_MAX));
-      setAskName(false);
-    },
-    [saveNickname],
-  );
-
-  /* ---------------- 设置卡：首次自动弹一次（等昵称填完再弹） ---------------- */
+  /* ---------------- 指引卡：首次进入自动弹一次 ---------------- */
   useEffect(() => {
-    if (askName) return;
     if (typeof window === "undefined") return;
     if (localStorage.getItem(GUIDE_KEY)) return;
     const t = window.setTimeout(() => setShowSettings(true), 900);
     return () => window.clearTimeout(t);
-  }, [askName]);
+  }, []);
 
-  /* 打开设置卡时，把昵称输入框同步成当前值 */
+  /* 打开指引卡时，把昵称输入框同步成当前值 */
   useEffect(() => {
     if (!showSettings) return;
     setNameDraft(nickname ?? "");
   }, [showSettings, nickname]);
 
-  /** 关掉设置卡（点外部 / 按 Esc / 保存后 / 底部按钮都走这里），顺手记下"已看过" */
+  /** 关掉指引卡（点外部 / 按 Esc / 保存后 / 底部按钮都走这里），顺手记下"已看过" */
   const closeSettings = useCallback(() => {
     setShowSettings(false);
     try {
@@ -181,7 +161,7 @@ export default function GestureOverlay({
     [bus, closeSettings],
   );
 
-  /** 电脑端 Esc 关闭设置卡 */
+  /** 电脑端 Esc 关闭指引卡 */
   useEffect(() => {
     if (!showSettings) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -193,7 +173,7 @@ export default function GestureOverlay({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showSettings, closeSettings]);
 
-  /** 设置卡里保存昵称（空串也算有效值：等于"不要昵称"），保存后直接关卡片 */
+  /** 指引卡里保存昵称（空串也算有效值：等于"不要昵称"），保存后直接关卡片 */
   const saveNameFromSettings = useCallback(() => {
     saveNickname(nameDraft);
     closeSettings();
@@ -351,7 +331,7 @@ export default function GestureOverlay({
             <PlusIcon />
           </IconButton>
 
-          <IconButton label="设置" onClick={() => setShowSettings(true)}>
+          <IconButton label="指引" onClick={() => setShowSettings(true)}>
             <GearIcon />
           </IconButton>
 
@@ -534,66 +514,7 @@ export default function GestureOverlay({
         )}
       </div>
 
-      {/* ---------------- 昵称入口（首次进入） ---------------- */}
-      {askName && (
-        <div
-          className="absolute inset-0 z-40 flex animate-fade-in items-center justify-center bg-black/70 px-5 backdrop-blur-[8px]"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              finishName(nameDraft);
-            }}
-            className="w-full max-w-[400px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/92 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <p
-              className="brand-script brand-script-compact whitespace-nowrap"
-            >
-              Merry Christmas
-            </p>
-            <h2 className="mt-1 text-[15px] font-light tracking-[0.08em] text-white/85">
-              先留个名字吧
-            </h2>
-            <p className="mt-1.5 text-[11px] leading-[1.7] text-white/35">
-              会显示在左上角，最多 12 个字符，也可以留空。
-              留空后仍可在右上角「设置」里随时添加或修改。
-            </p>
-
-            <input
-              autoFocus
-              value={nameDraft}
-              maxLength={NICK_MAX}
-              onChange={(e) => setNameDraft(e.target.value)}
-              placeholder="昵称（可留空）"
-              aria-label="昵称"
-              className="mt-5 w-full rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-[15px] text-white/90 outline-none transition placeholder:text-white/25 focus:border-gold/50"
-            />
-            <div className="mt-1 text-right text-[10px] tabular-nums text-white/25">
-              {nameDraft.length}/{NICK_MAX}
-            </div>
-
-            <div className="mt-4 flex items-center gap-3">
-              <button
-                type="submit"
-                className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
-              >
-                进入
-              </button>
-              <button
-                type="button"
-                onClick={() => finishName("")}
-                className="rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
-              >
-                留空进入
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ---------------- 设置卡：昵称 + 玩法（首次进入自动弹一次）
+      {/* ---------------- 指引卡：玩法 + 昵称（首次进入自动弹一次）
           关闭方式：点外部 / 电脑端 Esc / 保存后自动关 / 底部按钮 ---------------- */}
       {showSettings && (
         <div
@@ -609,10 +530,10 @@ export default function GestureOverlay({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-[10px] uppercase tracking-[0.4em] text-gold/55">
-              settings
+              guide
             </p>
             <h2 className="mt-3 text-[19px] font-light tracking-[0.06em] text-white/90">
-              设置
+              指引
             </h2>
 
             {/* 昵称 */}

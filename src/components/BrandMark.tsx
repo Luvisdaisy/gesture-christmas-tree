@@ -8,7 +8,7 @@
  *   @font-face 声明在 globals.css（原先是 next/font/local）：
  *   花字 Lugrasimo（类名 .brand-script）；昵称 ZCOOL KuaiLe（类名 .brand-name）。
  *   两者均为 SIL OFL 授权，许可证放在 public/fonts/ 下。
- * - 未填昵称时不显示任何东西（没有占位、没有 "+"），昵称改到右上角「设置」里维护；
+ * - 未填昵称时不显示任何东西（没有占位、没有 "+"），昵称改到右上角「指引」里维护；
  *   有昵称时点一下仍可就地改。
  */
 
@@ -94,7 +94,7 @@ export default function BrandMark({ name, onSave }: Props) {
             {name}
           </button>
         ) : (
-          /* 昵称为空：什么都不显示（不留占位、不显示 "+"），改到右上角「设置」里填 */
+          /* 昵称为空：什么都不显示（不留占位、不显示 "+"），改到右上角「指引」里填 */
           null
         )}
       </div>
