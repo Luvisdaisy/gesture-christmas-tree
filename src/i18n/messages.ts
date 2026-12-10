@@ -1,0 +1,249 @@
+/**
+ * i18n/messages.ts
+ * ------------------------------------------------------------------
+ * 唯一的中英文文案源。
+ *
+ * 约定：
+ * - 键名用「域.用途」的扁平命名（`hud.upload`、`hand.error.timeout`），
+ *   扁平结构便于 grep，也让 `MessageKey` 是一个可直接做联合类型的字符串字面量。
+ * - 中文是基准表（`zh`），英文表必须实现同一套键（`Record<MessageKey, string>`），
+ *   少写一条就是编译错误，不会出现"英文界面漏一句中文"。
+ * - 占位符统一 `{name}`，由 `translate()` 做替换；数字/名字都走 {@link MessageParams}。
+ * - 这个文件是纯 TS（无 JSX），Astro 的 frontmatter 也会直接 import 它，
+ *   所以加载屏之类的静态 HTML 文案同样只有这一处来源。
+ */
+
+export type Lang = "zh" | "en";
+
+/** 占位符参数，例如 `{ count: 3 }` 对应模板里的 `{count}` */
+export type MessageParams = Record<string, string | number>;
+
+/** 运行时消息：只存"键 + 参数"，真正显示时才翻译 —— 切语言时已显示的报错也会跟着变 */
+export type MessageDescriptor = {
+  key: MessageKey;
+  params?: MessageParams;
+};
+
+export const LANGUAGES = ["zh", "en"] as const;
+
+/** 用户没选过语言时用中文 */
+export const DEFAULT_LANG: Lang = "zh";
+
+/** localStorage 键名；index.astro 里的预置脚本读的是同一个键 */
+export const LANG_STORAGE_KEY = "xmas-lang";
+
+/** 切换器上显示的标签：语言名用各自的语言写，别翻译 */
+export const LANG_LABEL: Record<Lang, string> = {
+  zh: "中文",
+  en: "EN",
+};
+
+/** 写进 `<html lang>` 的 BCP 47 值 */
+export const LANG_HTML: Record<Lang, string> = {
+  zh: "zh-CN",
+  en: "en",
+};
+
+export function isLang(value: unknown): value is Lang {
+  return value === "zh" || value === "en";
+}
+
+/* ------------------------------------------------------------------ */
+/* 中文（基准表）                                                      */
+/* ------------------------------------------------------------------ */
+const zh = {
+  /* ---------------- 品牌区 ---------------- */
+  "brand.script": "Merry Christmas",
+  "brand.editHint": "点击修改昵称",
+  "brand.inputLabel": "编辑昵称",
+
+  /* ---------------- 页面外壳（index.astro） ---------------- */
+  "page.title": "ChristmasTree",
+  "page.description":
+    "45,000 粒子的 3D 光影圣诞树与照片画廊：张开五指回到圣诞树，握拳让照片铺成水平画廊，只伸食指悬停即可放大查看。",
+  "page.ogDescription": "45,000 粒子 · 手势画廊 · 照片聚焦",
+  "page.noscript": "这场圣诞树需要 JavaScript 与 WebGL 才能点亮。",
+  "boot.loading": "点亮中",
+
+  /* ---------------- 语言切换 ---------------- */
+  "lang.switchLabel": "切换语言",
+  "lang.toZh": "切换到中文",
+  "lang.toEn": "切换到英文",
+
+  /* ---------------- HUD：按钮 / 提示 ---------------- */
+  "hud.camera.show": "呼出摄像头预览",
+  "hud.camera.hide": "隐藏摄像头预览",
+  "hud.upload": "上传照片",
+  "hud.guide": "指引",
+  "hud.selectedCount": "已选 {count} 张",
+  "hud.clear": "清空",
+  "hud.cancel": "取消",
+  "hud.retry": "重试",
+  "hud.closeCamera": "关闭摄像头",
+  "hud.hidePreview": "隐藏预览",
+  "hud.removePhoto": "移除 {name}",
+  "hud.loadingHint": "场景可以先照常玩，准备好后手势自动生效",
+  "hud.deniedHint": "在地址栏允许摄像头后点重试",
+  "hud.errorHint": "检查网络后点重试，已下载的部分不会重复下载",
+
+  /* ---------------- 手势状态 / 姿态角标 ---------------- */
+  "status.idle": "手势未开启",
+  "status.loading": "正在启动…",
+  "status.running": "手势已就绪",
+  "status.denied": "摄像头被拒绝",
+  "status.error": "手势不可用",
+
+  "pose.OPEN": "张掌",
+  "pose.FIST": "握拳",
+  "pose.POINT": "食指",
+  "pose.OTHER": "—",
+  "pose.NONE": "待机",
+
+  /* ---------------- 指引卡 ---------------- */
+  "guide.eyebrow": "guide",
+  "guide.title": "指引",
+  "guide.nickname.placeholder": "昵称（可留空）",
+  "guide.nickname.label": "昵称",
+  "guide.nickname.save": "保存",
+  "guide.nickname.hint": "留空则左上角不显示昵称",
+  "guide.rule.open": "张开五指：照片回到圣诞树四周，场景恢复自转",
+  "guide.rule.fist": "握拳：照片聚成水平画廊，并自动轮播",
+  "guide.rule.point": "只伸出食指悬停某张照片 0.7 秒：放大查看",
+  "guide.rule.exit": "张开手掌（回树）或握拳（回画廊）：退出聚焦",
+  "guide.privacy": "摄像头画面默认不显示，只在本机推理，不上传任何数据。",
+  "guide.done": "完成",
+  "guide.enable": "开启手势控制",
+  "guide.later": "先看看",
+  "guide.downloadNote": "首次开启需下载约 11MB 手势模型，之后会缓存 30 天",
+
+  /* ---------------- 运行时消息（useHandGestures 写入 bus） ---------------- */
+  "hand.message.closed": "已关闭摄像头",
+  "hand.message.requestingCamera": "正在请求摄像头…",
+  "hand.message.preparingModel": "正在准备手势模型…",
+  "hand.message.downloading": "正在下载手势模型 {percent}%",
+  "hand.message.ready": "手势已就绪",
+  "hand.message.denied": "摄像头权限被拒绝，可在地址栏重新允许后点击重试",
+
+  "hand.error.timeout": "手势模型下载超时（首次需要约 11MB），请检查网络后重试",
+  "hand.error.model": "手势模型加载失败，请重试；仍不行可换用最新版 Chrome / Safari",
+  "hand.error.network": "手势模型下载失败，可能是网络不稳定，请稍后重试",
+  "hand.error.unsupportedBrowser": "当前浏览器无法运行手势模型，建议换用最新版 Chrome / Safari",
+  "hand.error.noCameraApi": "当前浏览器不支持摄像头访问",
+  "hand.error.unknown": "手势不可用：{detail}",
+} as const;
+
+/** 所有可用键：写成字面量联合类型，写错键名会直接编译报错 */
+export type MessageKey = keyof typeof zh;
+
+/* ------------------------------------------------------------------ */
+/* 英文（必须与中文一一对齐）                                          */
+/* ------------------------------------------------------------------ */
+const en: Record<MessageKey, string> = {
+  "brand.script": "Merry Christmas",
+  "brand.editHint": "Click to edit your name",
+  "brand.inputLabel": "Edit nickname",
+
+  "page.title": "ChristmasTree",
+  "page.description":
+    "A 3D Christmas tree of 45,000 glowing particles, ringed by your own photos. Open your palm to return to the tree, make a fist to spread the photos into a horizontal gallery, or point to zoom in.",
+  "page.ogDescription": "45,000 particles · gesture gallery · photo focus",
+  "page.noscript": "This tree needs JavaScript and WebGL to light up.",
+  "boot.loading": "lighting up",
+
+  "lang.switchLabel": "Language",
+  "lang.toZh": "Switch to Chinese",
+  "lang.toEn": "Switch to English",
+
+  "hud.camera.show": "Show camera preview",
+  "hud.camera.hide": "Hide camera preview",
+  "hud.upload": "Upload photos",
+  "hud.guide": "Guide",
+  "hud.selectedCount": "{count} selected",
+  "hud.clear": "Clear",
+  "hud.cancel": "Cancel",
+  "hud.retry": "Retry",
+  "hud.closeCamera": "Turn off camera",
+  "hud.hidePreview": "Hide preview",
+  "hud.removePhoto": "Remove {name}",
+  "hud.loadingHint": "The scene stays usable — gestures switch on once it's ready",
+  "hud.deniedHint": "Allow the camera in the address bar, then retry",
+  "hud.errorHint": "Check your connection — downloads resume where they left off",
+
+  "status.idle": "Gestures off",
+  "status.loading": "Starting…",
+  "status.running": "Gestures ready",
+  "status.denied": "Camera blocked",
+  "status.error": "Gestures unavailable",
+
+  "pose.OPEN": "palm",
+  "pose.FIST": "fist",
+  "pose.POINT": "point",
+  "pose.OTHER": "—",
+  "pose.NONE": "idle",
+
+  "guide.eyebrow": "guide",
+  "guide.title": "Guide",
+  "guide.nickname.placeholder": "Nickname (optional)",
+  "guide.nickname.label": "Nickname",
+  "guide.nickname.save": "Save",
+  "guide.nickname.hint": "Leave empty to hide the nickname",
+  "guide.rule.open": "Open palm: photos return around the tree and it spins again",
+  "guide.rule.fist": "Fist: photos line up into a horizontal gallery and auto-scroll",
+  "guide.rule.point": "Index finger only: hover a photo for 0.7s to enlarge it",
+  "guide.rule.exit": "Open your palm (tree) or make a fist (gallery) to exit the zoom",
+  "guide.privacy": "The camera feed stays hidden, runs on your device only, and is never uploaded.",
+  "guide.done": "Done",
+  "guide.enable": "Enable gestures",
+  "guide.later": "Just looking",
+  "guide.downloadNote": "First run downloads an 11MB hand model, then caches it for 30 days",
+
+  "hand.message.closed": "Camera turned off",
+  "hand.message.requestingCamera": "Requesting camera access…",
+  "hand.message.preparingModel": "Preparing the hand model…",
+  "hand.message.downloading": "Downloading hand model {percent}%",
+  "hand.message.ready": "Gestures ready",
+  "hand.message.denied": "Camera permission was denied — allow it in the address bar and retry",
+
+  "hand.error.timeout":
+    "The hand model download timed out (about 11MB on first run). Check your connection and retry",
+  "hand.error.model":
+    "The hand model failed to load. Retry, or try the latest Chrome / Safari",
+  "hand.error.network":
+    "The hand model download failed — the connection may be unstable, please retry later",
+  "hand.error.unsupportedBrowser":
+    "This browser can't run the hand model — try the latest Chrome / Safari",
+  "hand.error.noCameraApi": "This browser doesn't support camera access",
+  "hand.error.unknown": "Gesture unavailable: {detail}",
+};
+
+export const messages: Record<Lang, Record<MessageKey, string>> = { zh, en };
+
+/** 模板占位符替换；缺参数时原样保留 `{name}`，方便发现漏传 */
+export function translate(
+  lang: Lang,
+  key: MessageKey,
+  params?: MessageParams,
+): string {
+  const template = messages[lang]?.[key] ?? messages[DEFAULT_LANG][key] ?? key;
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+    const value = params[name];
+    return value === undefined || value === null ? match : String(value);
+  });
+}
+
+/** 两个消息描述符是否等价（bus 轮询时用来避免无意义的重渲染） */
+export function sameMessage(
+  a: MessageDescriptor | null,
+  b: MessageDescriptor | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.key !== b.key) return false;
+  const pa = a.params;
+  const pb = b.params;
+  if (!pa || !pb) return pa === pb;
+  const keys = Object.keys(pa);
+  if (keys.length !== Object.keys(pb).length) return false;
+  return keys.every((k) => pa[k] === pb[k]);
+}

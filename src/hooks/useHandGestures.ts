@@ -16,6 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
+import type { MessageDescriptor } from "@/i18n/messages";
 import {
   createPoseDetector,
   palmSize,
@@ -47,20 +48,25 @@ const MODEL_TIMEOUT_MS = 60_000;
 const VIDEO_W = 640;
 const VIDEO_H = 480;
 
-/** 内部错误标记：把"超时 / 模型不可用"和普通异常分开，才能给用户说人话 */
+/** 内部错误标记：把"超时 / 模型不可用 / 没有摄像头 API"和普通异常分开，才能给用户说人话 */
 class HandSetupError extends Error {
-  constructor(readonly kind: "timeout" | "model") {
+  constructor(readonly kind: "timeout" | "model" | "noCamera") {
     super(kind);
     this.name = "HandSetupError";
   }
 }
 
-/** 把底层各种奇形怪状的异常翻译成用户能看懂、且知道下一步做什么的一句话 */
-function describeHandError(err: unknown): string {
+/** 把底层各种奇形怪状的异常翻译成"文案键 + 参数"，真正显示时再按当前语言渲染 */
+function describeHandError(err: unknown): MessageDescriptor {
   if (err instanceof HandSetupError) {
-    return err.kind === "timeout"
-      ? "手势模型下载超时（首次需要约 11MB），请检查网络后重试"
-      : "手势模型加载失败，请重试；仍不行可换用最新版 Chrome / Safari";
+    return {
+      key:
+        err.kind === "timeout"
+          ? "hand.error.timeout"
+          : err.kind === "noCamera"
+            ? "hand.error.noCameraApi"
+            : "hand.error.model",
+    };
   }
 
   // MediaPipe 的 wasm loader 是用 <script> 拉的，加载失败会 reject 一个 Event
@@ -72,14 +78,15 @@ function describeHandError(err: unknown): string {
         ? err
         : "";
 
-  if (!raw) return "手势模型下载失败，可能是网络不稳定，请稍后重试";
+  if (!raw) return { key: "hand.error.network" };
   if (/fetch|network|failed to load|ERR_|404|40[13]|abort|event/i.test(raw)) {
-    return "手势模型下载失败，可能是网络不稳定，请稍后重试";
+    return { key: "hand.error.network" };
   }
   if (/wasm|webassembly|compile|aborted|memory/i.test(raw)) {
-    return "当前浏览器无法运行手势模型，建议换用最新版 Chrome / Safari";
+    return { key: "hand.error.unsupportedBrowser" };
   }
-  return raw;
+  // 兜底：原文照给，至少不会丢掉浏览器给出的有效信息
+  return { key: "hand.error.unknown", params: { detail: raw } };
 }
 
 /** landmark 索引统一在 lib/fingerPose 里定义（FINGER_CHAINS / WRIST 等），这里不重复 */
@@ -118,7 +125,8 @@ export type GestureBus = {
   landmarks: Landmark[] | null;
 
   status: HandStatus;
-  message: string;
+  /** 当前提示：只存文案键（+ 参数），由 HUD 按当前语言渲染 —— 切语言时提示会同步变 */
+  message: MessageDescriptor | null;
   /** 模型下载进度 0..1；null 表示没有可用的进度信息 */
   progress: number | null;
   videoEl: HTMLVideoElement | null;
@@ -152,7 +160,7 @@ export function createGestureBus(): GestureBus {
     landmarks: null,
 
     status: "idle",
-    message: "",
+    message: null,
     progress: null,
     videoEl: null,
 
@@ -230,7 +238,7 @@ export function useHandGestures(bus: GestureBus) {
     bus.videoEl = null;
     bus.status = "idle";
     bus.progress = null;
-    bus.message = "已关闭摄像头";
+    bus.message = { key: "hand.message.closed" };
   }, [bus, resetGesture, stopLoop]);
 
   /** 建立 landmarker：WASM 源依次降级（自托管 → CDN），模型源同样降级，GPU 失败回退 CPU */
@@ -274,7 +282,7 @@ export function useHandGestures(bus: GestureBus) {
         }
       }
     }
-    throw lastError ?? new Error("HandLandmarker 初始化失败");
+    throw lastError ?? new Error("HandLandmarker init failed");
   }, []);
 
   /* ---------------------------- 推理循环 ---------------------------- */
@@ -341,7 +349,7 @@ export function useHandGestures(bus: GestureBus) {
     const isCurrent = () => aliveRef.current && attemptRef.current === attempt;
 
     bus.status = "loading";
-    bus.message = "正在请求摄像头…";
+    bus.message = { key: "hand.message.requestingCamera" };
 
     // 旧尝试遗留的摄像头先收掉，新尝试会自己建
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -354,7 +362,7 @@ export function useHandGestures(bus: GestureBus) {
 
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("当前浏览器不支持摄像头访问");
+        throw new HandSetupError("noCamera");
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -390,16 +398,19 @@ export function useHandGestures(bus: GestureBus) {
       /* ---------------- 模型：进度可见 + 有超时 ----------------
          摄像头已经通了，但模型可能还在下。这里持续把进度写进 bus.message，
          渲染和拖拽完全不受影响（模型只是并行准备）。 */
-      bus.message = "正在准备手势模型…";
+      bus.message = { key: "hand.message.preparingModel" };
       bus.progress = null;
       const progressTimer = window.setInterval(() => {
         if (!isCurrent()) return;
         const p = getPrefetchProgress();
         bus.progress = p;
         if (p !== null) {
-          bus.message = `正在下载手势模型 ${Math.round(p * 100)}%`;
+          bus.message = {
+            key: "hand.message.downloading",
+            params: { percent: Math.round(p * 100) },
+          };
         } else {
-          bus.message = "正在准备手势模型…";
+          bus.message = { key: "hand.message.preparingModel" };
         }
       }, 400);
 
@@ -433,7 +444,7 @@ export function useHandGestures(bus: GestureBus) {
       landmarkerRef.current = landmarker;
 
       bus.status = "running";
-      bus.message = "手势已就绪";
+      bus.message = { key: "hand.message.ready" };
       bus.progress = null;
       stopLoop();
       lastInferRef.current = 0;
@@ -451,9 +462,7 @@ export function useHandGestures(bus: GestureBus) {
 
       bus.status = denied ? "denied" : "error";
       bus.progress = null;
-      bus.message = denied
-        ? "摄像头权限被拒绝，可在地址栏重新允许后点击重试"
-        : describeHandError(err);
+      bus.message = denied ? { key: "hand.message.denied" } : describeHandError(err);
 
       // 摄像头已拿到但模型失败：把轨道收掉，避免指示灯常亮
       streamRef.current?.getTracks().forEach((t) => t.stop());

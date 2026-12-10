@@ -216,6 +216,11 @@ input.brand-name {
   color: rgba(255, 255, 255, 0.35);
 }
 
+/* 中文加载文案只有三个字，0.42em 的字距会散得过分，单独收一点 */
+html:lang(zh) .boot-inner p {
+  letter-spacing: 0.3em;
+}
+
 @keyframes boot-pulse {
   0%,
   100% {
@@ -237,9 +242,34 @@ input.brand-name {
   position: fixed;
   inset: auto 0 12% 0;
   z-index: 70;
+  padding: 0 24px;
   text-align: center;
   font-size: 12px;
+  line-height: 1.8;
   letter-spacing: 0.08em;
   color: rgba(255, 255, 255, 0.4);
+}
+
+/* ---------------- 指引卡 ----------------
+   英文文案普遍比中文长一截（同义句约 1.3~1.6 倍），窄屏上卡片可能高过视口。
+   这里允许卡片内部纵向滚动：.stage 整体是 touch-action:none，
+   所以必须显式放开 pan-y，否则手机上滑不动。 */
+.guide-card {
+  max-height: calc(100vh - 2.5rem);
+  max-height: calc(100dvh - 2.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.guide-card::-webkit-scrollbar {
+  width: 6px;
+}
+
+.guide-card::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
 }
 

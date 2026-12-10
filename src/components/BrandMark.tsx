@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n/useI18n";
 
 /** 昵称最大长度 */
 export const NICK_MAX = 12;
@@ -23,6 +24,7 @@ type Props = {
 };
 
 export default function BrandMark({ name, onSave }: Props) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -56,9 +58,9 @@ export default function BrandMark({ name, onSave }: Props) {
     >
       <p
         className="brand-script whitespace-nowrap"
-        aria-label="Merry Christmas"
+        aria-label={t("brand.script")}
       >
-        Merry Christmas
+        {t("brand.script")}
       </p>
 
       <div className="brand-name-row">
@@ -78,7 +80,7 @@ export default function BrandMark({ name, onSave }: Props) {
                 cancel();
               }
             }}
-            aria-label="编辑昵称"
+            aria-label={t("brand.inputLabel")}
             className="brand-name w-full max-w-[340px] border-b border-gold/50 bg-transparent px-0 pb-1 outline-none"
           />
         ) : name ? (
@@ -88,7 +90,7 @@ export default function BrandMark({ name, onSave }: Props) {
               setDraft(name);
               setEditing(true);
             }}
-            title="点击修改昵称"
+            title={t("brand.editHint")}
             className="brand-name block max-w-full truncate text-left"
           >
             {name}

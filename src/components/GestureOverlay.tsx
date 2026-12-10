@@ -3,9 +3,12 @@
  * ------------------------------------------------------------------
  * 极简 HUD：
  * - 首次进入的「指引」卡片（localStorage 记住，不再自动弹；昵称也在这张卡里维护）
- * - 右上角小按钮：呼出/隐藏摄像头预览（含关键点骨架，可选透明化工具）
+ * - 右上角小按钮：语言切换 + 呼出/隐藏摄像头预览（含关键点骨架）
  * - 上传按钮 + 极简图片管理
  * - 剩余空间全部留给 3D 场景
+ *
+ * 文案全部走 i18n（键见 src/i18n/messages.ts），这里不出现任何硬编码中文/英文；
+ * bus 里的运行时消息也只存"键 + 参数"，切换语言时正在显示的报错会一起变。
  *
  * 注意：这里读 bus 用的是低频轮询，绝不在渲染循环里 setState。
  */
@@ -13,7 +16,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GestureBus, HandStatus } from "@/hooks/useHandGestures";
 import type { FingerName, HandPose } from "@/lib/fingerPose";
+import { useI18n } from "@/i18n/useI18n";
+import { sameMessage, type MessageDescriptor, type MessageKey } from "@/i18n/messages";
 import BrandMark, { NICK_MAX } from "./BrandMark";
+import LanguageSwitch from "./LanguageSwitch";
 import type { CardItem } from "@/hooks/useImageUpload";
 
 const GUIDE_KEY = "xmas-gesture-guide-v1";
@@ -62,21 +68,22 @@ type Props = {
   onClearCards: () => void;
 };
 
-const STATUS_TEXT: Record<HandStatus, string> = {
-  idle: "手势未开启",
-  loading: "正在启动…",
-  running: "手势已就绪",
-  denied: "摄像头被拒绝",
-  error: "手势不可用",
+/** 引擎状态 → 文案键 */
+const STATUS_KEY: Record<HandStatus, MessageKey> = {
+  idle: "status.idle",
+  loading: "status.loading",
+  running: "status.running",
+  denied: "status.denied",
+  error: "status.error",
 };
 
-/** 姿态 → 预览角标文案（NONE 显示 idle） */
-const POSE_LABEL: Record<HandPose, string> = {
-  OPEN: "palm",
-  FIST: "fist",
-  POINT: "point",
-  OTHER: "—",
-  NONE: "idle",
+/** 姿态 → 预览角标文案键（NONE 显示 idle） */
+const POSE_KEY: Record<HandPose, MessageKey> = {
+  OPEN: "pose.OPEN",
+  FIST: "pose.FIST",
+  POINT: "pose.POINT",
+  OTHER: "pose.OTHER",
+  NONE: "pose.NONE",
 };
 
 /** 预览里高亮的 5 个指尖与对应的手指名 */
@@ -95,10 +102,11 @@ export default function GestureOverlay({
   onRemoveCard,
   onClearCards,
 }: Props) {
+  const { t } = useI18n();
   const [showSettings, setShowSettings] = useState(false);
   const [showCam, setShowCam] = useState(false);
   const [status, setStatus] = useState<HandStatus>(bus.status);
-  const [message, setMessage] = useState(bus.message);
+  const [message, setMessage] = useState<MessageDescriptor | null>(bus.message);
   const [progress, setProgress] = useState<number | null>(bus.progress);
   const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const [handPresent, setHandPresent] = useState(false);
@@ -133,8 +141,8 @@ export default function GestureOverlay({
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (localStorage.getItem(GUIDE_KEY)) return;
-    const t = window.setTimeout(() => setShowSettings(true), 900);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setShowSettings(true), 900);
+    return () => window.clearTimeout(timer);
   }, []);
 
   /* 打开指引卡时，把昵称输入框同步成当前值 */
@@ -183,7 +191,7 @@ export default function GestureOverlay({
   useEffect(() => {
     const id = window.setInterval(() => {
       setStatus((prev) => (prev === bus.status ? prev : bus.status));
-      setMessage((prev) => (prev === bus.message ? prev : bus.message));
+      setMessage((prev) => (sameMessage(prev, bus.message) ? prev : bus.message));
       setProgress((prev) => (prev === bus.progress ? prev : bus.progress));
       setVideoEl((prev) => (prev === bus.videoEl ? prev : bus.videoEl));
       setHandPresent((prev) => {
@@ -298,6 +306,8 @@ export default function GestureOverlay({
   );
 
   const needsAttention = status === "denied" || status === "error";
+  /** 运行时消息按当前语言渲染；bus 里只有键，所以切语言会立刻跟着变 */
+  const messageText = message ? t(message.key, message.params) : "";
 
   return (
     <>
@@ -305,44 +315,58 @@ export default function GestureOverlay({
       <div className="pointer-events-none absolute inset-0 z-20 select-none">
         <BrandMark name={nickname ?? ""} onSave={saveNickname} />
 
-        {/* ---------------- 右上：工具栏 ---------------- */}
+        {/* ---------------- 右上：语言切换 + 工具栏 ----------------
+            窄屏（<md）排成两行：窄的语言开关在上、图标行在下，
+            避免和左上角的品牌花字抢位置；桌面端合成一行。 */}
         <div
-          className="pointer-events-auto absolute right-5 top-5 flex items-center gap-2 md:right-7 md:top-7"
+          className="pointer-events-auto absolute right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 md:flex-row md:items-center md:gap-2.5"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <IconButton
-            label={showCam ? "隐藏摄像头预览" : "呼出摄像头预览"}
-            active={showCam}
-            onClick={toggleCamera}
-          >
-            <CameraIcon />
-            <span
-              className={`absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full ${
-                status === "running"
-                  ? "bg-gold"
-                  : needsAttention
-                    ? "bg-red-400"
-                    : "bg-white/25"
-              }`}
-            />
-          </IconButton>
+          <LanguageSwitch />
 
-          <IconButton label="上传照片" onClick={pickFiles}>
-            <PlusIcon />
-          </IconButton>
-
-          <IconButton label="指引" onClick={() => setShowSettings(true)}>
-            <GearIcon />
-          </IconButton>
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={onFileChange}
+          <span
+            aria-hidden="true"
+            className="hidden h-4 w-px bg-white/12 md:block"
           />
+
+          <div className="flex items-center gap-2">
+            <IconButton
+              label={showCam ? t("hud.camera.hide") : t("hud.camera.show")}
+              active={showCam}
+              onClick={toggleCamera}
+            >
+              <CameraIcon />
+              <span
+                className={`absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full ${
+                  status === "running"
+                    ? "bg-gold"
+                    : needsAttention
+                      ? "bg-red-400"
+                      : "bg-white/25"
+                }`}
+              />
+            </IconButton>
+
+            <IconButton label={t("hud.upload")} onClick={pickFiles}>
+              <PlusIcon />
+            </IconButton>
+
+            <IconButton
+              label={t("hud.guide")}
+              onClick={() => setShowSettings(true)}
+            >
+              <GearIcon />
+            </IconButton>
+
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={onFileChange}
+            />
+          </div>
         </div>
 
         {/* ---------------- 右下：摄像头预览（默认不存在） ---------------- */}
@@ -359,19 +383,21 @@ export default function GestureOverlay({
               />
               {status !== "running" && (
                 <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-[11px] text-white/45">
-                  {status === "loading" ? message : STATUS_TEXT[status]}
+                  {status === "loading"
+                    ? messageText || t(STATUS_KEY.loading)
+                    : t(STATUS_KEY[status])}
                 </div>
               )}
               <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[9px] uppercase tracking-[0.18em] text-white/65">
                 <span
                   className={`h-1 w-1 rounded-full ${handPresent ? "bg-gold" : "bg-white/30"}`}
                 />
-                {handPresent ? POSE_LABEL[pose] : "idle"}
+                {handPresent ? t(POSE_KEY[pose]) : t(POSE_KEY.NONE)}
               </div>
               <button
                 type="button"
                 onClick={() => setShowCam(false)}
-                aria-label="隐藏预览"
+                aria-label={t("hud.hidePreview")}
                 className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white/60 transition hover:text-white"
               >
                 <svg
@@ -385,8 +411,8 @@ export default function GestureOverlay({
                 </svg>
               </button>
             </div>
-            <div className="flex items-center justify-between px-3 py-2 text-[10px] text-white/35">
-              <span>{STATUS_TEXT[status]}</span>
+            <div className="flex items-center justify-between gap-2 px-3 py-2 text-[10px] text-white/35">
+              <span className="min-w-0 truncate">{t(STATUS_KEY[status])}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -394,9 +420,9 @@ export default function GestureOverlay({
                   setShowCam(false);
                   setStatus("idle");
                 }}
-                className="text-white/40 underline decoration-white/20 underline-offset-2 transition hover:text-gold"
+                className="shrink-0 whitespace-nowrap text-white/40 underline decoration-white/20 underline-offset-2 transition hover:text-gold"
               >
-                关闭摄像头
+                {t("hud.closeCamera")}
               </button>
             </div>
           </div>
@@ -423,7 +449,7 @@ export default function GestureOverlay({
                   <button
                     type="button"
                     onClick={() => onRemoveCard(c.id)}
-                    aria-label={`移除 ${c.name}`}
+                    aria-label={t("hud.removePhoto", { name: c.name })}
                     className="absolute inset-0 flex items-center justify-center bg-black/65 text-[13px] leading-none text-white/80 opacity-0 transition group-hover:opacity-100"
                   >
                     ×
@@ -437,18 +463,20 @@ export default function GestureOverlay({
             <button
               type="button"
               onClick={pickFiles}
-              className="rounded-full border border-gold/25 bg-gold/[0.07] px-4 py-2 text-[11px] tracking-[0.08em] text-gold/90 transition hover:border-gold/50 hover:bg-gold/[0.12]"
+              className="whitespace-nowrap rounded-full border border-gold/25 bg-gold/[0.07] px-4 py-2 text-[11px] tracking-[0.08em] text-gold/90 transition hover:border-gold/50 hover:bg-gold/[0.12]"
             >
-              {cards.length ? `已选 ${cards.length} 张` : "上传照片"}
+              {cards.length
+                ? t("hud.selectedCount", { count: cards.length })
+                : t("hud.upload")}
             </button>
 
             {cards.length > 0 && (
               <button
                 type="button"
                 onClick={onClearCards}
-                className="px-1.5 py-2 text-[10.5px] text-white/25 transition hover:text-white/55"
+                className="whitespace-nowrap px-1.5 py-2 text-[10.5px] text-white/25 transition hover:text-white/55"
               >
-                清空
+                {t("hud.clear")}
               </button>
             )}
           </div>
@@ -465,14 +493,14 @@ export default function GestureOverlay({
             <div className="flex items-center gap-2">
               <span className="h-1.5 w-1.5 shrink-0 animate-pulse-dot rounded-full bg-gold" />
               <span className="flex-1 truncate text-[11px] text-white/65">
-                {message}
+                {messageText || t(STATUS_KEY.loading)}
               </span>
               <button
                 type="button"
                 onClick={() => bus.stop()}
                 className="shrink-0 text-[10.5px] text-white/35 underline decoration-white/20 underline-offset-2 transition hover:text-white/70"
               >
-                取消
+                {t("hud.cancel")}
               </button>
             </div>
             <div className="h-[2px] w-full overflow-hidden rounded-full bg-white/10">
@@ -484,7 +512,7 @@ export default function GestureOverlay({
               />
             </div>
             <p className="text-[10px] leading-[1.5] text-white/28">
-              场景可以先照常玩，准备好后手势自动生效
+              {t("hud.loadingHint")}
             </p>
           </div>
         )}
@@ -495,19 +523,19 @@ export default function GestureOverlay({
             className="pointer-events-auto absolute bottom-[96px] left-1/2 flex w-[min(92vw,400px)] -translate-x-1/2 animate-fade-in flex-col gap-2.5 rounded-2xl border border-red-400/25 bg-[#1a0d0d]/85 px-4 py-3 backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <p className="text-[11px] leading-[1.6] text-red-200/85">{message}</p>
+            <p className="text-[11px] leading-[1.6] text-red-200/85">
+              {messageText || t(STATUS_KEY.error)}
+            </p>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => void bus.start()}
-                className="rounded-full border border-gold/40 bg-gold/10 px-3.5 py-1.5 text-[11px] tracking-[0.06em] text-gold/90 transition hover:border-gold/70 hover:bg-gold/20"
+                className="shrink-0 whitespace-nowrap rounded-full border border-gold/40 bg-gold/10 px-3.5 py-1.5 text-[11px] tracking-[0.06em] text-gold/90 transition hover:border-gold/70 hover:bg-gold/20"
               >
-                重试
+                {t("hud.retry")}
               </button>
               <span className="text-[10px] leading-[1.5] text-white/30">
-                {status === "denied"
-                  ? "在地址栏允许摄像头后点重试"
-                  : "检查网络后点重试，已下载的部分不会重复下载"}
+                {status === "denied" ? t("hud.deniedHint") : t("hud.errorHint")}
               </span>
             </div>
           </div>
@@ -526,15 +554,21 @@ export default function GestureOverlay({
           }}
         >
           <div
-            className="w-full max-w-[420px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/85 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]"
+            className="guide-card w-full max-w-[420px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/85 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="text-[10px] uppercase tracking-[0.4em] text-gold/55">
-              guide
-            </p>
-            <h2 className="mt-3 text-[19px] font-light tracking-[0.06em] text-white/90">
-              指引
-            </h2>
+            {/* 卡头：eyebrow + 语言切换（英文用户不必先关卡片才能换语言） */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-[0.4em] text-gold/55">
+                  {t("guide.eyebrow")}
+                </p>
+                <h2 className="mt-3 text-[19px] font-light tracking-[0.06em] text-white/90">
+                  {t("guide.title")}
+                </h2>
+              </div>
+              <LanguageSwitch className="mt-1" />
+            </div>
 
             {/* 昵称 */}
             <form
@@ -549,20 +583,20 @@ export default function GestureOverlay({
                   value={nameDraft}
                   maxLength={NICK_MAX}
                   onChange={(e) => setNameDraft(e.target.value)}
-                  placeholder="昵称（可留空）"
-                  aria-label="昵称"
+                  placeholder={t("guide.nickname.placeholder")}
+                  aria-label={t("guide.nickname.label")}
                   className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-[14px] text-white/90 outline-none transition placeholder:text-white/25 focus:border-gold/50"
                 />
                 <button
                   type="submit"
-                  className="shrink-0 rounded-full border border-gold/40 bg-gold/10 px-3.5 py-2.5 text-[11px] tracking-[0.08em] text-gold/85 transition hover:border-gold/70 hover:bg-gold/20"
+                  className="shrink-0 whitespace-nowrap rounded-full border border-gold/40 bg-gold/10 px-3.5 py-2.5 text-[11px] tracking-[0.08em] text-gold/85 transition hover:border-gold/70 hover:bg-gold/20"
                 >
-                  保存
+                  {t("guide.nickname.save")}
                 </button>
               </div>
-              <div className="mt-1.5 flex items-center justify-between text-[10px] text-white/25">
-                <span>留空则左上角不显示昵称</span>
-                <span className="tabular-nums">
+              <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-[1.6] text-white/25">
+                <span className="min-w-0">{t("guide.nickname.hint")}</span>
+                <span className="shrink-0 tabular-nums">
                   {nameDraft.length}/{NICK_MAX}
                 </span>
               </div>
@@ -570,14 +604,14 @@ export default function GestureOverlay({
 
             {/* 玩法 */}
             <ul className="mt-5 list-disc space-y-1.5 border-t border-white/10 pl-[18px] pt-5 text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
-              <li>张开五指：照片回到圣诞树四周，场景恢复自转</li>
-              <li>握拳：照片聚成水平画廊，并自动轮播</li>
-              <li>只伸出食指悬停某张照片 0.7 秒：放大查看</li>
-              <li>张开手掌（回树）或握拳（回画廊）：退出聚焦</li>
+              <li>{t("guide.rule.open")}</li>
+              <li>{t("guide.rule.fist")}</li>
+              <li>{t("guide.rule.point")}</li>
+              <li>{t("guide.rule.exit")}</li>
             </ul>
 
             <p className="mt-3 text-[11px] leading-[1.8] text-white/28">
-              摄像头画面默认不显示，只在本机推理，不上传任何数据。
+              {t("guide.privacy")}
             </p>
 
             <div className="mt-6 flex items-center gap-3">
@@ -587,7 +621,7 @@ export default function GestureOverlay({
                   onClick={() => dismissSettings(false)}
                   className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
                 >
-                  完成
+                  {t("guide.done")}
                 </button>
               ) : (
                 <>
@@ -596,14 +630,14 @@ export default function GestureOverlay({
                     onClick={() => dismissSettings(true)}
                     className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
                   >
-                    开启手势控制
+                    {t("guide.enable")}
                   </button>
                   <button
                     type="button"
                     onClick={() => dismissSettings(false)}
-                    className="rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
+                    className="shrink-0 whitespace-nowrap rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
                   >
-                    先看看
+                    {t("guide.later")}
                   </button>
                 </>
               )}
@@ -612,7 +646,7 @@ export default function GestureOverlay({
             {/* 首次开启要下 11MB 模型：先说清楚，别让用户以为卡死了 */}
             {status !== "running" && (
               <p className="mt-3 text-center text-[10px] leading-[1.7] text-white/22">
-                首次开启需下载约 11MB 手势模型，之后会缓存 30 天
+                {t("guide.downloadNote")}
               </p>
             )}
           </div>

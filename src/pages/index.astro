@@ -7,11 +7,29 @@
  *   都在首字节里，弱网/禁用 JS 时也有东西可看。
  * - 页面本身不渲染任何 3D 内容（WebGL / 摄像头 / MediaPipe 全在浏览器端），
  *   所以用 client:only="react" 直接跳过 SSR，不需要再写 dynamic(ssr:false)。
+ *
+ * i18n：静态外壳的文案也取自 src/i18n/messages.ts（不在模板里硬编码），
+ * 注入一段极小的前置脚本，在首帧之前就把 <html lang>、标题、描述、加载屏
+ * 文案切成用户上次选的语言 —— 英文用户不会先看到一闪而过的中文。
  */
 import Analytics from "@vercel/analytics/astro";
 import SpeedInsights from "@vercel/speed-insights/astro";
 import ChristmasTreeScene from "@/components/ChristmasTreeScene";
+import { DEFAULT_LANG, LANG_STORAGE_KEY, messages } from "@/i18n/messages";
 import "@/styles/globals.css";
+
+/** 前置脚本只需要这几条：标题 / 描述 / 加载屏 */
+const bootStrings = {
+  title: { zh: messages.zh["page.title"], en: messages.en["page.title"] },
+  description: {
+    zh: messages.zh["page.description"],
+    en: messages.en["page.description"],
+  },
+  ogDescription: {
+    zh: messages.zh["page.ogDescription"],
+    en: messages.en["page.ogDescription"],
+  },
+};
 ---
 
 <!doctype html>
@@ -23,16 +41,10 @@ import "@/styles/globals.css";
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
     />
     <meta name="theme-color" content="#04070A" />
-    <title>ChristmasTree</title>
-    <meta
-      name="description"
-      content="45,000 粒子的 3D 光影圣诞树与照片画廊：张开五指回到圣诞树，握拳让照片铺成水平画廊，只伸食指悬停即可放大查看。"
-    />
-    <meta property="og:title" content="ChristmasTree" />
-    <meta
-      property="og:description"
-      content="45,000 粒子 · 手势画廊 · 照片聚焦"
-    />
+    <title>{messages.zh["page.title"]}</title>
+    <meta name="description" content={messages.zh["page.description"]} />
+    <meta property="og:title" content={messages.zh["page.title"]} />
+    <meta property="og:description" content={messages.zh["page.ogDescription"]} />
     <meta property="og:type" content="website" />
 
     {/* 花字字体（品牌区首屏可见）预加载；851KB 的中文昵称字体**不**预加载，
@@ -50,15 +62,54 @@ import "@/styles/globals.css";
     <div id="boot-screen" class="boot-screen">
       <div class="boot-inner">
         <span class="boot-dot"></span>
-        <p>lighting up</p>
+        <p
+          data-zh={messages.zh["boot.loading"]}
+          data-en={messages.en["boot.loading"]}
+        >
+          {messages.zh["boot.loading"]}
+        </p>
       </div>
     </div>
 
+    {/* 语言预置：紧跟在加载屏之后同步执行，赶在首帧绘制前把语言切好。
+        超过这点逻辑就交给 React 的 LanguageProvider（同一份 localStorage 键）。 */}
+    <script is:inline define:vars={{ LANG_STORAGE_KEY, DEFAULT_LANG, bootStrings }}>
+      (function () {
+        var lang = DEFAULT_LANG;
+        try {
+          var saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+          if (saved === "zh" || saved === "en") lang = saved;
+        } catch (err) {
+          /* 隐私模式：保持默认语言 */
+        }
+
+        var root = document.documentElement;
+        root.lang = lang === "en" ? "en" : "zh-CN";
+        root.setAttribute("data-lang", lang);
+
+        document.title = bootStrings.title[lang];
+
+        var setMeta = function (selector, value) {
+          var el = document.querySelector(selector);
+          if (el) el.setAttribute("content", value);
+        };
+        setMeta('meta[name="description"]', bootStrings.description[lang]);
+        setMeta('meta[property="og:description"]', bootStrings.ogDescription[lang]);
+
+        var boot = document.querySelector("#boot-screen .boot-inner p");
+        var text = boot && boot.getAttribute("data-" + lang);
+        if (boot && text) boot.textContent = text;
+      })();
+    </script>
+
     <ChristmasTreeScene client:only="react" />
 
+    {/* 无 JS 时切换语言不可能发生，所以这里两种语言都给，不做取舍 */}
     <noscript>
       <div class="noscript-note">
-        这场圣诞树需要 JavaScript 与 WebGL 才能点亮。
+        {messages.zh["page.noscript"]}
+        <span aria-hidden="true"> / </span>
+        {messages.en["page.noscript"]}
       </div>
     </noscript>
 

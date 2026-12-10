@@ -20,6 +20,7 @@ import GestureOverlay from "./GestureOverlay";
 import HandTracker from "./HandTracker";
 import ParticleTree from "./ParticleTree";
 import PhotoCards from "./PhotoCards";
+import { LanguageProvider } from "@/i18n/LanguageProvider";
 import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { damp } from "@/lib/gestureMath";
@@ -234,7 +235,7 @@ function GroundGlow() {
 /* ------------------------------------------------------------------ */
 /* 主场景                                                              */
 /* ------------------------------------------------------------------ */
-export default function ChristmasTreeScene() {
+function Scene() {
   const bus = useMemo(() => createGestureBus(), []);
   const { cards, addFiles, removeCard, clear } = useImageUpload(12);
 
@@ -385,4 +386,19 @@ export default function ChristmasTreeScene() {
 
 function ColorBackground() {
   return <color attach="background" args={["#04070a"]} />;
+}
+
+/**
+ * 岛的唯一入口：语言上下文包住整个场景。
+ *
+ * Provider 只包在 Canvas 外层，语言切换时重渲染的只有 HUD 里的消费者
+ * （GestureOverlay / BrandMark / LanguageSwitch），Canvas 子树的 element
+ * 引用不变，不会重建任何 WebGL 对象。
+ */
+export default function ChristmasTreeScene() {
+  return (
+    <LanguageProvider>
+      <Scene />
+    </LanguageProvider>
+  );
 }

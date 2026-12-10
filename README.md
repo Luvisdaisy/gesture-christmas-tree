@@ -36,6 +36,10 @@ src/
     HandTracker.tsx         # 无 UI 挂载点：把手势引擎接到 bus
     GestureOverlay.tsx      # 引导浮层、上传、摄像头预览、极简 HUD
     BrandMark.tsx           # 左上角品牌区（花字 + 可编辑昵称）
+    LanguageSwitch.tsx      # 中 / EN 分段切换器（工具栏与指引卡各一处）
+  i18n/
+    messages.ts             # 唯一文案源：zh 基准表 + en 全量对照 + 占位符替换
+    LanguageProvider.tsx    # 语言上下文：读/写 localStorage、同步 <html lang> 与 meta
   hooks/
     useHandGestures.ts      # MediaPipe 初始化 + 摄像头 + 推理循环 → 五指姿态写 bus
     useImageUpload.ts       # 文件选择、objectURL 生命周期
@@ -56,6 +60,22 @@ docs/
   preview-*.jpg             # 预览图
   TECHNICAL.md              # 技术细节与验收对照
 ```
+
+## 多语言（中 / 英）
+
+右上角工具栏与「指引」卡里各有一个 `中文 / EN` 分段开关，点击即时切换，
+不需要刷新；选择写入 `localStorage['xmas-lang']`，刷新、下次访问都保持。
+从未选过时用中文（`DEFAULT_LANG`），英文用户的加载屏、标题、meta 描述
+也会在首帧之前切好，不会闪一下中文。
+
+加文案只改 `src/i18n/messages.ts`：
+
+- `zh` 是基准表，键名写成 `域.用途`（如 `hud.upload`、`hand.error.timeout`）；
+- `en` 的类型是 `Record<MessageKey, string>`，**漏一条就编译报错**；
+- 需要插值用 `{name}`：`t("hud.selectedCount", { count: cards.length })`；
+- 组件里用 `const { t } = useI18n()`，运行时状态（如手势引擎的报错）只把
+  「键 + 参数」写进 bus，HUD 渲染时才翻译 —— 所以切语言时已经弹出来的
+  提示也会跟着变。
 
 ## 许可证
 
