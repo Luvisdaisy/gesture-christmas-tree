@@ -61,6 +61,7 @@ const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 type Props = {
+  reduced: boolean;
   bus: GestureBus;
   cards: CardItem[];
   onFiles: (files: FileList | File[]) => void;
@@ -96,6 +97,7 @@ const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
 ];
 
 export default function GestureOverlay({
+  reduced,
   bus,
   cards,
   onFiles,
@@ -140,10 +142,16 @@ export default function GestureOverlay({
   /* ---------------- 指引卡：首次进入自动弹一次 ---------------- */
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (localStorage.getItem(GUIDE_KEY)) return;
-    const timer = window.setTimeout(() => setShowSettings(true), 900);
+    if (showSettings) return;
+    try {
+      if (localStorage.getItem(GUIDE_KEY)) return;
+    } catch {
+      // 存储不可用时仍允许从工具栏手动打开。
+      return;
+    }
+    const timer = window.setTimeout(() => setShowSettings(true), reduced ? 900 : 3300);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [showSettings, reduced]);
 
   /* 打开指引卡时，把昵称输入框同步成当前值 */
   useEffect(() => {
@@ -319,7 +327,7 @@ export default function GestureOverlay({
             窄屏（<md）排成两行：窄的语言开关在上、图标行在下，
             避免和左上角的品牌花字抢位置；桌面端合成一行。 */}
         <div
-          className="pointer-events-auto absolute right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 md:flex-row md:items-center md:gap-2.5"
+          className="scene-tools pointer-events-auto absolute right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 md:flex-row md:items-center md:gap-2.5"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <LanguageSwitch />
@@ -372,7 +380,7 @@ export default function GestureOverlay({
         {/* ---------------- 右下：摄像头预览（默认不存在） ---------------- */}
         {showCam && (
           <div
-            className="pointer-events-auto absolute bottom-6 right-6 w-[236px] animate-rise-in overflow-hidden rounded-2xl border border-white/12 bg-black/70 shadow-[0_18px_60px_rgba(0,0,0,0.55)] backdrop-blur-md"
+            className="camera-preview pointer-events-auto absolute bottom-6 right-6 w-[236px] animate-rise-in overflow-hidden rounded-2xl border border-white/12 bg-black/70 shadow-[0_18px_60px_rgba(0,0,0,0.55)] backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="relative h-[168px] w-full bg-black">
@@ -428,17 +436,22 @@ export default function GestureOverlay({
           </div>
         )}
 
-        {/* ---------------- 左下：照片缩略图 + 上传/清空（不再显示手势状态文字） ---------------- */}
+        {status === "running" && handPresent && !showCam &&
+          (pose === "OPEN" || pose === "POINT" || pose === "FIST") && (
+            <div key={pose} className="pose-feedback">{t(POSE_KEY[pose])}</div>
+          )}
+
+        {/* 上传和照片缩略图 */}
         <div
-          className="pointer-events-auto absolute bottom-6 left-6 flex max-w-[62vw] flex-col gap-3 md:bottom-8 md:left-9"
+          className={`photo-tray pointer-events-auto absolute flex flex-col gap-3 ${cards.length ? "" : "is-empty"}`}
           onPointerDown={(e) => e.stopPropagation()}
         >
           {cards.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="photo-strip flex items-center gap-1.5">
               {cards.map((c) => (
                 <div
                   key={c.id}
-                  className="group relative h-10 w-10 overflow-hidden rounded-[6px] border border-white/15 bg-white/5"
+                  className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-white/15 bg-white/5"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -450,7 +463,7 @@ export default function GestureOverlay({
                     type="button"
                     onClick={() => onRemoveCard(c.id)}
                     aria-label={t("hud.removePhoto", { name: c.name })}
-                    className="absolute inset-0 flex items-center justify-center bg-black/65 text-[13px] leading-none text-white/80 opacity-0 transition group-hover:opacity-100"
+                    className="remove-photo absolute inset-0 flex items-center justify-center bg-black/65 text-[13px] leading-none text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     ×
                   </button>
@@ -463,8 +476,9 @@ export default function GestureOverlay({
             <button
               type="button"
               onClick={pickFiles}
-              className="whitespace-nowrap rounded-full border border-gold/25 bg-gold/[0.07] px-4 py-2 text-[11px] tracking-[0.08em] text-gold/90 transition hover:border-gold/50 hover:bg-gold/[0.12]"
+              className="photo-upload"
             >
+              <PlusIcon />
               {cards.length
                 ? t("hud.selectedCount", { count: cards.length })
                 : t("hud.upload")}
@@ -474,7 +488,7 @@ export default function GestureOverlay({
               <button
                 type="button"
                 onClick={onClearCards}
-                className="whitespace-nowrap px-1.5 py-2 text-[10.5px] text-white/25 transition hover:text-white/55"
+                className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white"
               >
                 {t("hud.clear")}
               </button>
@@ -546,7 +560,7 @@ export default function GestureOverlay({
           关闭方式：点外部 / 电脑端 Esc / 保存后自动关 / 底部按钮 ---------------- */}
       {showSettings && (
         <div
-          className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 px-5 backdrop-blur-[6px] animate-fade-in"
+          className="guide-shade absolute inset-0 z-30 flex items-center justify-center px-5 animate-fade-in"
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             // 只有点在自己（遮罩）上才关；点卡片内部由下面的 onClick 截住
@@ -554,20 +568,17 @@ export default function GestureOverlay({
           }}
         >
           <div
-            className="guide-card w-full max-w-[420px] animate-rise-in rounded-[26px] border border-white/10 bg-[#0a1210]/85 p-8 shadow-[0_30px_120px_rgba(0,0,0,0.7)]"
+            className="guide-card w-full max-w-[394px] animate-rise-in rounded-[24px] border p-5 sm:p-7"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* 卡头：eyebrow + 语言切换（英文用户不必先关卡片才能换语言） */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-[10px] uppercase tracking-[0.4em] text-gold/55">
-                  {t("guide.eyebrow")}
-                </p>
-                <h2 className="mt-3 text-[19px] font-light tracking-[0.06em] text-white/90">
-                  {t("guide.title")}
-                </h2>
-              </div>
-              <LanguageSwitch className="mt-1" />
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2.5 text-xl tracking-wide text-[#fff0ce]">
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round">
+                  <path d="m12 1 2.9 7.5 8.1.5-6.3 5.2 2.1 8L12 17.6l-6.8 4.6 2.1-8L1 9l8.1-.5Z" />
+                </svg>
+                {t("guide.title")}
+              </h2>
+              <LanguageSwitch />
             </div>
 
             {/* 昵称 */}
@@ -585,7 +596,7 @@ export default function GestureOverlay({
                   onChange={(e) => setNameDraft(e.target.value)}
                   placeholder={t("guide.nickname.placeholder")}
                   aria-label={t("guide.nickname.label")}
-                  className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-[14px] text-white/90 outline-none transition placeholder:text-white/25 focus:border-gold/50"
+                  className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 py-2.5 text-[14px] text-white/90 outline-none transition placeholder:text-white/55 focus:border-gold/50"
                 />
                 <button
                   type="submit"
@@ -594,7 +605,7 @@ export default function GestureOverlay({
                   {t("guide.nickname.save")}
                 </button>
               </div>
-              <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px] leading-[1.6] text-white/25">
+              <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] leading-[1.6] text-white/60">
                 <span className="min-w-0">{t("guide.nickname.hint")}</span>
                 <span className="shrink-0 tabular-nums">
                   {nameDraft.length}/{NICK_MAX}
@@ -603,14 +614,14 @@ export default function GestureOverlay({
             </form>
 
             {/* 玩法 */}
-            <ul className="mt-5 list-disc space-y-1.5 border-t border-white/10 pl-[18px] pt-5 text-[13px] leading-[1.9] text-white/60 marker:text-gold/55">
+            <ul className="mt-4 list-disc space-y-2 border-t border-white/10 pl-[18px] pt-4 text-[13px] leading-[1.65] text-white/85 marker:text-gold">
               <li>{t("guide.rule.open")}</li>
               <li>{t("guide.rule.fist")}</li>
               <li>{t("guide.rule.point")}</li>
               <li>{t("guide.rule.exit")}</li>
             </ul>
 
-            <p className="mt-3 text-[11px] leading-[1.8] text-white/28">
+            <p className="mt-3 text-xs leading-relaxed text-white/65">
               {t("guide.privacy")}
             </p>
 
@@ -619,7 +630,7 @@ export default function GestureOverlay({
                 <button
                   type="button"
                   onClick={() => dismissSettings(false)}
-                  className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
+                  className="flex-1 rounded-full bg-[#f5d697] px-4 py-2.5 text-[13px] font-medium tracking-wide text-[#1a1204] transition hover:bg-[#fff3d8]"
                 >
                   {t("guide.done")}
                 </button>
@@ -628,14 +639,14 @@ export default function GestureOverlay({
                   <button
                     type="button"
                     onClick={() => dismissSettings(true)}
-                    className="flex-1 rounded-full bg-gold px-4 py-2.5 text-[12px] font-medium tracking-[0.08em] text-[#1a1204] transition hover:bg-[#ffd35c]"
+                    className="flex-1 rounded-full bg-[#f5d697] px-4 py-2.5 text-[13px] font-medium tracking-wide text-[#1a1204] transition hover:bg-[#fff3d8]"
                   >
                     {t("guide.enable")}
                   </button>
                   <button
                     type="button"
                     onClick={() => dismissSettings(false)}
-                    className="shrink-0 whitespace-nowrap rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/45 transition hover:border-white/25 hover:text-white/70"
+                    className="shrink-0 whitespace-nowrap rounded-full border border-white/12 px-4 py-2.5 text-[12px] tracking-[0.06em] text-white/75 transition hover:border-white/40 hover:text-white"
                   >
                     {t("guide.later")}
                   </button>
@@ -645,7 +656,7 @@ export default function GestureOverlay({
 
             {/* 首次开启要下 11MB 模型：先说清楚，别让用户以为卡死了 */}
             {status !== "running" && (
-              <p className="mt-3 text-center text-[10px] leading-[1.7] text-white/22">
+              <p className="mt-3 text-center text-[11px] leading-[1.7] text-white/60">
                 {t("guide.downloadNote")}
               </p>
             )}
@@ -677,10 +688,10 @@ function IconButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`relative flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition ${
+      className={`relative flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition ${
         active
           ? "border-gold/45 bg-gold/10 text-gold"
-          : "border-white/10 bg-white/[0.045] text-white/55 hover:border-white/25 hover:text-white/85"
+          : "border-white/20 bg-white/[0.055] text-white/85 hover:border-gold/60 hover:text-gold"
       }`}
     >
       {children}
@@ -692,7 +703,7 @@ function CameraIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-[15px] w-[15px]"
+      className="h-[18px] w-[18px]"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.6"
@@ -707,7 +718,7 @@ function PlusIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-[15px] w-[15px]"
+      className="h-[18px] w-[18px]"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.7"
@@ -721,7 +732,7 @@ function GearIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-[15px] w-[15px]"
+      className="h-[18px] w-[18px]"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.6"

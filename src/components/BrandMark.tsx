@@ -53,7 +53,7 @@ export default function BrandMark({ name, onSave }: Props) {
 
   return (
     <div
-      className="pointer-events-auto absolute left-6 top-6 z-20 max-w-[56vw] animate-fade-in md:left-9 md:top-8"
+      className="brand-mark pointer-events-auto absolute left-6 top-6 z-20 max-w-[56vw] animate-fade-in md:left-9 md:top-8"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <p

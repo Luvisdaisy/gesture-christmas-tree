@@ -1,10 +1,10 @@
 /**
  * composePhotoTexture.ts
  * ------------------------------------------------------------------
- * 把一张图片预合成成「图片铺满 + 四周一圈细白边」的卡片纹理。
+ * 把一张图片预合成成「完整照片 + 香槟金细边」的卡片纹理。
  *
  * 为什么用 Canvas 预合成而不是双层 mesh：
- * - 白边只有 2.5% 宽，双层 mesh 的贴合边在 mipmap 下会出现锯齿/缝；
+ * - 相框只有 2.5% 宽，双层 mesh 的贴合边在 mipmap 下会出现锯齿/缝；
  * - 预合成后是一次纹理采样，GPU 开销更低，且只在上传时算一次。
  *
  * 注意：这里只负责"画"，不负责 objectURL 的回收 —— 同一个 URL 还被 HUD 缩略图
@@ -19,7 +19,7 @@ export type ComposeOptions = {
   width: number;
   /** 画布高（像素） */
   height: number;
-  /** 白边占宽度的比例，默认 2.5% */
+  /** 相框占宽度的比例，默认 2.5% */
   edgeRatio?: number;
   /** 由 renderer.capabilities.getMaxAnisotropy() 传入 */
   anisotropy?: number;
@@ -46,11 +46,19 @@ export function composePhotoTexture(
     return blank;
   }
 
-  // 1) 铺白底
-  ctx.fillStyle = "#ffffff";
+  // 暗色衬底容纳不同比例的照片，避免竖图两侧出现大块白边。
+  ctx.fillStyle = "#191914";
   ctx.fillRect(0, 0, width, height);
 
-  // 2) 按 contain 把图片画在内部，四周留出细白边
+  const frame = ctx.createLinearGradient(0, 0, width, height);
+  frame.addColorStop(0, "#fff1cd");
+  frame.addColorStop(0.48, "#b59560");
+  frame.addColorStop(1, "#efdcb3");
+  ctx.strokeStyle = frame;
+  ctx.lineWidth = width * 0.023;
+  ctx.strokeRect(0, 0, width, height);
+
+  // 保持原始比例和完整画面。
   const margin = Math.round(width * edgeRatio);
   const innerW = width - margin * 2;
   const innerH = height - margin * 2;

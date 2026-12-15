@@ -19,6 +19,7 @@ import type { BloomEffect } from "postprocessing";
 import GestureOverlay from "./GestureOverlay";
 import HandTracker from "./HandTracker";
 import ParticleTree from "./ParticleTree";
+import Snowfall from "./Snowfall";
 import PhotoCards from "./PhotoCards";
 import { LanguageProvider } from "@/i18n/LanguageProvider";
 import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
@@ -90,11 +91,13 @@ function SceneMotion({
   bloomRef,
   baseBloom,
   photoCount,
+  reduced,
 }: {
   bus: GestureBus;
   bloomRef: React.RefObject<BloomEffect | null>;
   baseBloom: number;
   photoCount: number;
+  reduced: boolean;
 }) {
   /** 当前自转速度：随图片数量自适应，λ=1.5 平滑过渡（约 2s 到位） */
   const spinSpeedRef = useRef(getSpinTarget(photoCount));
@@ -123,7 +126,7 @@ function SceneMotion({
     bus.gestureState = state;
 
     /* ---------------- 基线自转：目标速度由状态决定，λ≈3 阻尼约 1s ---- */
-    const targetSpin = spinTargetFor(state, spinSpeedRef.current);
+    const targetSpin = reduced ? 0 : spinTargetFor(state, spinSpeedRef.current);
     bus.rotationVelocity = damp(bus.rotationVelocity, targetSpin, LAMBDA_SPIN, dt);
     bus.sceneRotationY += bus.rotationVelocity * dt;
 
@@ -131,7 +134,9 @@ function SceneMotion({
     // 聚焦时 scatterTargetFor 返回 null → 保持进入聚焦那一刻的散开程度
     const scatterTarget = scatterTargetFor(state, pose === "FIST");
     if (scatterTarget !== null) {
-      bus.scatterT = damp(bus.scatterT, scatterTarget, SCATTER_LAMBDA, dt);
+      bus.scatterT = reduced
+        ? scatterTarget
+        : damp(bus.scatterT, scatterTarget, SCATTER_LAMBDA, dt);
     }
 
     /* ---------------- 环境降噪：聚焦时把树压暗 ---------------------- */
@@ -239,6 +244,14 @@ function Scene() {
   const bus = useMemo(() => createGestureBus(), []);
   const { cards, addFiles, removeCard, clear } = useImageUpload(12);
 
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [reduced, setReduced] = useState(motion.matches);
+  useEffect(() => {
+    const update = () => setReduced(motion.matches);
+    motion.addEventListener("change", update);
+    return () => motion.removeEventListener("change", update);
+  }, [motion]);
+
   const [mobile] = useState(isMobileEnv);
   /** ?lod=0|1|2 可锁定画质，便于验收 / 录屏 / 调试（锁定后不再自动降级） */
   const [pinned] = useState(() => {
@@ -341,11 +354,13 @@ function Scene() {
           bloomRef={bloomRef}
           baseBloom={step.bloom}
           photoCount={urls.length}
+          reduced={reduced}
         />
 
-        <ParticleTree bus={bus} count={step.count} />
+        <Snowfall bus={bus} reduced={reduced} />
+        <ParticleTree bus={bus} count={step.count} reduced={reduced} />
 
-        <PhotoCards bus={bus} urls={urls} />
+        <PhotoCards bus={bus} urls={urls} reduced={reduced} />
 
         <GroundGlow />
 
@@ -354,8 +369,9 @@ function Scene() {
             <Bloom
               ref={bloomRef}
               intensity={step.bloom}
-              luminanceThreshold={0.8}
-              luminanceSmoothing={0.2}
+              // 只让 HDR 灯光和叠加后的粒子参与泛光，照片白色上限为 1。
+              luminanceThreshold={1.01}
+              luminanceSmoothing={0.16}
               mipmapBlur
               radius={0.72}
             />
@@ -374,6 +390,7 @@ function Scene() {
       <HandTracker bus={bus} />
 
       <GestureOverlay
+        reduced={reduced}
         bus={bus}
         cards={cards}
         onFiles={addFiles}
