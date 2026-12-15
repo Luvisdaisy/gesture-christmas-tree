@@ -5,8 +5,8 @@
  * 以及颜色 / 尺寸 / 相位。全部写入 Float32Array，供 BufferGeometry 直接上传。
  *
  * 设计要点：
- * 1. 用确定性随机（mulberry32），保证每次构建一致，也让 LOD 降级时
- *    "截断尾部 N 个粒子"在统计上仍是一份均匀采样，视觉不会整块塌陷。
+ * 1. 用确定性随机（mulberry32），保证每次构建一致，固定树顶和灯带配额，
+ *    让直接生成低档和运行时截断高档得到相同的粒子。
  * 2. 圆锥内采样按体积均匀：y 的 CDF ∝ 1-(1-h)^3，所以 h = 1-∛(1-u)。
  * 3. 颜色以深祖母绿为主体、暖金为灯光，保留 HDR 高光，
  *    让灯带高光参与泛光，保留树身明暗层次。
@@ -96,8 +96,8 @@ export function createTreeBuffers(
   const color: [number, number, number] = [0, 0, 0];
 
   // 配额：顶部星芒 / 金色灯串 / 其余树身
-  const TOPPER = Math.round(count * 0.016);
-  const GARLAND = Math.round(count * 0.105);
+  const TOPPER = Math.round(PARTICLE_COUNT * 0.016);
+  const GARLAND = Math.round(PARTICLE_COUNT * 0.105);
   let garlandIndex = 0;
 
   for (let i = 0; i < count; i++) {

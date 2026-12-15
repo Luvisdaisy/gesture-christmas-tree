@@ -229,28 +229,16 @@ export default function GestureOverlay({
     };
   }, [showCam, videoEl, bus]);
 
-  /* ---------------- 预览骨架：只在开启预览时跑 rAF ---------------- */
+  // 仅在推理结果或预览尺寸变化时绘制。
   useEffect(() => {
-    if (!showCam) return;
-    let raf = 0;
+    const canvas = canvasRef.current;
+    const box = canvas?.parentElement;
+    const ctx = canvas?.getContext("2d");
+    if (!showCam || !canvas || !box || !ctx) return;
+    let w = 0;
+    let h = 0;
+    let dpr = 1;
     const draw = () => {
-      raf = requestAnimationFrame(draw);
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const box = canvas.parentElement;
-      if (!box) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = box.clientWidth;
-      const h = box.clientHeight;
-      if (
-        canvas.width !== Math.round(w * dpr) ||
-        canvas.height !== Math.round(h * dpr)
-      ) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-      }
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
@@ -288,8 +276,20 @@ export default function GestureOverlay({
         ctx.fill();
       }
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    const observer = new ResizeObserver(([entry]) => {
+      w = entry.contentRect.width;
+      h = entry.contentRect.height;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      draw();
+    });
+    observer.observe(box);
+    bus.drawPreview = draw;
+    return () => {
+      observer.disconnect();
+      delete bus.drawPreview;
+    };
   }, [showCam, bus]);
 
   const toggleCamera = useCallback(() => {
@@ -353,10 +353,6 @@ export default function GestureOverlay({
                       : "bg-white/25"
                 }`}
               />
-            </IconButton>
-
-            <IconButton label={t("hud.upload")} onClick={pickFiles}>
-              <PlusIcon />
             </IconButton>
 
             <IconButton
@@ -451,13 +447,13 @@ export default function GestureOverlay({
               {cards.map((c) => (
                 <div
                   key={c.id}
-                  className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-white/15 bg-white/5"
+                  className="group relative grid h-10 w-10 shrink-0 place-items-center"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={c.url}
-                    alt={c.name}
-                    className="h-full w-full object-cover opacity-90 transition group-hover:opacity-100"
+                    src={c.photo?.thumbnail}
+                    alt={c.photo ? c.name : ""}
+                    className="h-full w-full object-contain"
                   />
                   <button
                     type="button"
@@ -571,15 +567,12 @@ export default function GestureOverlay({
             className="guide-card w-full max-w-[394px] animate-rise-in rounded-[24px] border p-5 sm:p-7"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2.5 text-xl tracking-wide text-[#fff0ce]">
-                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round">
-                  <path d="m12 1 2.9 7.5 8.1.5-6.3 5.2 2.1 8L12 17.6l-6.8 4.6 2.1-8L1 9l8.1-.5Z" />
-                </svg>
-                {t("guide.title")}
-              </h2>
-              <LanguageSwitch />
-            </div>
+            <h2 className="flex items-center gap-2.5 text-xl tracking-wide text-[#fff0ce]">
+              <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinejoin="round">
+                <path d="m12 1 2.9 7.5 8.1.5-6.3 5.2 2.1 8L12 17.6l-6.8 4.6 2.1-8L1 9l8.1-.5Z" />
+              </svg>
+              {t("guide.title")}
+            </h2>
 
             {/* 昵称 */}
             <form

@@ -17,11 +17,11 @@
  * - 朝向永远是 billboard：quaternion.copy(camera.quaternion)。
  * - 聚焦（FOCUSED）：放大到相机前方，其余压暗，粒子树降亮。
  *
- * 唯一允许的 setState 是聚焦切换那一瞬间；动画全部走材质的 opacity 与对象的
+ * 聚焦状态保存在 ref 中，动画全部走材质的 opacity 与对象的
  * position/scale，不新建材质对象、不重建纹理。
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
@@ -47,7 +47,7 @@ import {
   TWO_RING_THRESHOLD,
   ringRadiusForY,
 } from "@/lib/constants";
-import { composePhotoTexture, textureSizeFor } from "@/lib/composePhotoTexture";
+import type { CardItem } from "@/hooks/useImageUpload";
 import { isGalleryEntry, type GestureState } from "@/lib/gestureStateMachine";
 import type { GestureBus } from "@/hooks/useHandGestures";
 
@@ -91,58 +91,24 @@ const mod = (v: number, m: number) => ((v % m) + m) % m;
 /* ------------------------------------------------------------------ */
 /* 纹理：图片加载后预合成一次，卸载时 dispose                          */
 /* ------------------------------------------------------------------ */
-function useComposedTexture(
-  url: string,
-  width: number,
-  height: number,
-  anisotropy: number,
-) {
-  const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let created: THREE.CanvasTexture | null = null;
-
-    const img = new Image();
-    img.decoding = "async";
-    img.onload = () => {
-      if (cancelled) return;
-      created = composePhotoTexture(img, { width, height, anisotropy });
-      setTexture(created);
-    };
-    img.src = url;
-
-    return () => {
-      cancelled = true;
-      created?.dispose();
-    };
-  }, [url, width, height, anisotropy]);
-
-  return texture;
-}
-
-/* ------------------------------------------------------------------ */
-/* 单张卡片                                                            */
-/* ------------------------------------------------------------------ */
-function Photo({
-  url,
-  width,
-  height,
-  anisotropy,
-}: {
-  url: string;
-  width: number;
-  height: number;
+function Photo({ canvas, anisotropy }: {
+  canvas: HTMLCanvasElement;
   anisotropy: number;
 }) {
-  const texture = useComposedTexture(url, width, height, anisotropy);
+  const texture = useMemo(() => {
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = anisotropy;
+    return map;
+  }, [canvas, anisotropy]);
+  useEffect(() => () => texture.dispose(), [texture]);
 
+  const scale = Math.min(CARD_W / canvas.width, CARD_H / canvas.height);
   return (
-    <mesh visible={!!texture}>
-      <planeGeometry args={[CARD_W, CARD_H]} />
+    <mesh>
+      <planeGeometry args={[canvas.width * scale, canvas.height * scale]} />
       <meshBasicMaterial
-        map={texture ?? undefined}
-        color={texture ? "#ffffff" : "#e8e2d2"}
+        map={texture}
         side={THREE.DoubleSide}
         transparent
         opacity={1}
@@ -158,10 +124,12 @@ function Photo({
 
 type CardAnim = { focus: number; opacity: number; entry: number; applied: number };
 
-type Props = { reduced: boolean; urls: string[]; bus: GestureBus };
+type Props = { reduced: boolean; cards: CardItem[]; bus: GestureBus };
 
-export default function PhotoCards({ urls, bus, reduced }: Props) {
-  const total = urls.length;
+export default function PhotoCards({ cards, bus, reduced }: Props) {
+  // 预留排队中照片的位置，避免每解码一张就改变整圈布局。
+  const ids = useMemo(() => cards.map((card) => card.id), [cards]);
+  const total = ids.length;
   const layout = useMemo(() => buildLayout(total), [total]);
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -171,18 +139,11 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
     return Math.min(max, 8);
   }, [gl]);
 
-  const texSize = useMemo(() => textureSizeFor(total), [total]);
   const spacing = CARD_W * GALLERY_SPACING_RATIO;
 
-  /**
-   * 唯一允许的低频 state：进入 / 退出聚焦各触发一次。
-   * 位置、缩放、透明度全部由 useFrame 直接改对象，不依赖这个值。
-   */
-  const [, setFocusedId] = useState<string | null>(null);
   const focusedRef = useRef<string | null>(null);
 
   const groups = useRef<Array<THREE.Group | null>>([]);
-  const outlineMats = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
   const anims = useRef(new Map<string, CardAnim>());
 
   /** 环绕 ↔ 画廊的形态混合，0 = 全部在环上，1 = 全部在画廊 */
@@ -211,35 +172,32 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
     [],
   );
 
-  // 按 URL 延续动画，删除或追加时其余照片不会重新飞入。
+  // 按 ID 延续动画，删除或追加时其余照片不会重新飞入。
   useLayoutEffect(() => {
     const next = new Map<string, CardAnim>();
     let added = 0;
-    for (const url of urls) {
-      next.set(url, anims.current.get(url) ?? {
+    for (const id of ids) {
+      next.set(id, anims.current.get(id) ?? {
         focus: 0, opacity: 1, entry: -0.095 * added++, applied: -1,
       });
     }
     anims.current = next;
     groups.current.length = total;
-    outlineMats.current.length = total;
-  }, [urls, total]);
+  }, [ids, total]);
 
   // 卡片被移除 / 换图时，若正在聚焦则退出
   useEffect(() => {
-    if (focusedRef.current && !urls.includes(focusedRef.current)) {
+    if (focusedRef.current && !ids.includes(focusedRef.current)) {
       focusedRef.current = null;
       bus.focusActive = false;
-      setFocusedId(null);
     }
-  }, [urls, bus]);
+  }, [ids, bus]);
 
   const enterFocus = useCallback(
     (id: string) => {
       if (focusedRef.current === id) return;
       focusedRef.current = id;
       bus.focusActive = true;
-      setFocusedId(id); // 只在切换瞬间 setState
     },
     [bus],
   );
@@ -248,7 +206,6 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
     if (!focusedRef.current) return;
     focusedRef.current = null;
     bus.focusActive = false;
-    setFocusedId(null);
   }, [bus]);
 
   useFrame((state, rawDelta) => {
@@ -392,9 +349,9 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
       tmp.set(x, y, z).project(camera);
 
       // 只比距离，不做命中判定：POINT 不要求指哪打哪
-      if (canFocusRing && camDepth < nearestDist) {
+      if (canFocusRing && cards[i].photo && camDepth < nearestDist) {
         nearestDist = camDepth;
-        nearestId = urls[i];
+        nearestId = ids[i];
       }
       // 前排靠近相机时，底部照片的投影会越过屏幕。只修正绘制位置，
       // 保持原始距离排序；进入画廊时解除限制，以保留两侧的轮播淡出。
@@ -430,8 +387,8 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
       const g = groups.current[i];
       if (!g) continue;
 
-      const isFocused = focusedRef.current === urls[i];
-      const a = anims.current.get(urls[i]);
+      const isFocused = focusedRef.current === ids[i];
+      const a = anims.current.get(ids[i]);
       if (!a) continue;
       a.focus = reduced ? Number(isFocused) : damp(a.focus, isFocused ? 1 : 0, LAMBDA_CARD, dt);
       a.entry = reduced || isFocused ? 1 : Math.min(1, a.entry + dt / 0.8);
@@ -467,14 +424,10 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
       if (Math.abs(opacity - a.applied) > 0.002) {
         a.applied = opacity;
         g.traverse((obj) => {
-          if (obj.userData?.noDim) return;
           const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
           if (mat && "opacity" in mat) mat.opacity = opacity;
         });
       }
-
-      const edge = outlineMats.current[i];
-      if (edge) edge.opacity = f * 0.65;
     }
   });
 
@@ -482,40 +435,14 @@ export default function PhotoCards({ urls, bus, reduced }: Props) {
 
   return (
     <group>
-      {urls.map((url, i) => (
+      {cards.map(({ id, photo }, i) => photo && (
         <group
-          key={url}
+          key={id}
           ref={(el) => {
             groups.current[i] = el;
           }}
         >
-          {/* 聚焦时的暖金描边：略大的平面藏在照片后面，只露出边缘 */}
-          <mesh
-            position={[0, 0, -0.02]}
-            userData={{ noDim: true }}
-            ref={(m) => {
-              const mesh = m as THREE.Mesh | null;
-              outlineMats.current[i] = mesh
-                ? (mesh.material as THREE.MeshBasicMaterial)
-                : null;
-            }}
-          >
-            <planeGeometry args={[CARD_W * 1.035, CARD_H * 1.05]} />
-            <meshBasicMaterial
-              color="#F5C542"
-              transparent
-              opacity={0}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-
-          <Photo
-            url={url}
-            width={texSize.width}
-            height={texSize.height}
-            anisotropy={anisotropy}
-          />
+          <Photo canvas={photo.canvas} anisotropy={anisotropy} />
         </group>
       ))}
     </group>

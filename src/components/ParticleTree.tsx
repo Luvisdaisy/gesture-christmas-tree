@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import { TREE, PARTICLE_COUNT, createTreeBuffers } from "@/lib/treeGeometry";
+import { TREE, createTreeBuffers } from "@/lib/treeGeometry";
 import type { GestureBus } from "@/hooks/useHandGestures";
 
 const vertexShader = /* glsl */ `
@@ -121,7 +121,9 @@ export default function ParticleTree({ bus, count, reduced }: ParticleTreeProps)
   const groupRef = useRef<THREE.Group>(null);
   const dpr = useThree((s) => s.viewport.dpr);
 
-  const data = useMemo(() => createTreeBuffers(PARTICLE_COUNT), []);
+  // 画质只降不升，首次分配即可覆盖后续所有档位。
+  const initialCount = useRef(count).current;
+  const data = useMemo(() => createTreeBuffers(initialCount), [initialCount]);
 
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
@@ -131,13 +133,13 @@ export default function ParticleTree({ bus, count, reduced }: ParticleTreeProps)
     g.setAttribute("aLayer", new THREE.BufferAttribute(data.layers, 1));
     g.setAttribute("aSize", new THREE.BufferAttribute(data.sizes, 1));
     g.setAttribute("aPhase", new THREE.BufferAttribute(data.phases, 1));
-    g.setDrawRange(0, PARTICLE_COUNT);
+    g.setDrawRange(0, data.count);
     return g;
   }, [data]);
 
   useEffect(() => {
-    geometry.setDrawRange(0, Math.min(count, PARTICLE_COUNT));
-  }, [count, geometry]);
+    geometry.setDrawRange(0, Math.min(count, data.count));
+  }, [count, geometry, data.count]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
 

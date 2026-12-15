@@ -1,86 +1,102 @@
-/**
- * useImageUpload.ts
- * ------------------------------------------------------------------
- * 文件选择 → objectURL → 卡片列表的唯一入口。
- * objectURL 的生命周期必须跟着卡片走：移除 / 清空 / 组件卸载时 revoke，
- * 否则上传几十张图后浏览器内存会一直涨（每张都是完整的解码位图）。
- */
-
 import { useCallback, useEffect, useRef, useState } from "react";
+import { preparePhoto, type PreparedPhoto } from "@/lib/composePhotoTexture";
+import { TEXTURE_HIGH, TEXTURE_LOW } from "@/lib/constants";
 
 export type CardItem = {
   id: string;
-  url: string;
   name: string;
+  photo?: PreparedPhoto;
+};
+
+type Job = {
+  id: string;
+  file: File;
+  size: number;
 };
 
 const MAX_CARDS = 12;
+const MAX_DECODES = 2;
 
-let seq = 0;
-function nextId() {
-  seq += 1;
-  return `card-${Date.now().toString(36)}-${seq}`;
-}
-
-/** 贴图已经上传到 GPU，延迟一点 revoke，避免加载中途被回收 */
-function revokeLater(url: string, delay = 1500) {
-  window.setTimeout(() => URL.revokeObjectURL(url), delay);
-}
-
-export function useImageUpload(max = MAX_CARDS) {
+export function useImageUpload(lowResolution: boolean) {
   const [cards, setCards] = useState<CardItem[]>([]);
   const cardsRef = useRef<CardItem[]>([]);
+  const queue = useRef<Job[]>([]);
+  const active = useRef(0);
+  const nextId = useRef(0);
 
   const commit = useCallback((next: CardItem[]) => {
     cardsRef.current = next;
     setCards(next);
   }, []);
 
-  const addFiles = useCallback(
-    (files: FileList | File[]) => {
-      const list = Array.from(files).filter(
-        (f) => f.type.startsWith("image/") && f.size <= 20 * 1024 * 1024,
-      );
-      if (!list.length) return 0;
-
-      const current = cardsRef.current;
-      const room = Math.max(0, max - current.length);
-      const accepted = list.slice(0, room);
-      if (!accepted.length) return 0;
-
-      const added: CardItem[] = accepted.map((file) => ({
-        id: nextId(),
-        url: URL.createObjectURL(file),
-        name: file.name,
-      }));
-      commit([...current, ...added]);
-      return added.length;
-    },
-    [commit, max],
-  );
-
   const removeCard = useCallback(
     (id: string) => {
-      const target = cardsRef.current.find((c) => c.id === id);
-      if (!target) return;
-      revokeLater(target.url);
-      commit(cardsRef.current.filter((c) => c.id !== id));
+      queue.current = queue.current.filter((job) => job.id !== id);
+      commit(cardsRef.current.filter((card) => card.id !== id));
     },
     [commit],
   );
 
+  const drain = useCallback(
+    function runQueue() {
+      while (active.current < MAX_DECODES && queue.current.length) {
+        const { id, file, size } = queue.current.shift()!;
+        active.current++;
+        void preparePhoto(file, size)
+          .then((photo) => {
+            const current = cardsRef.current;
+            if (!current.some((card) => card.id === id)) return;
+            commit(current.map((card) => (card.id === id ? { ...card, photo } : card)));
+          })
+          .catch(() => {
+            if (cardsRef.current.some((card) => card.id === id)) removeCard(id);
+          })
+          .finally(() => {
+            active.current--;
+            runQueue();
+          });
+      }
+    },
+    [commit, removeCard],
+  );
+
+  const addFiles = useCallback(
+    (files: FileList | File[]) => {
+      const current = cardsRef.current;
+      const accepted = Array.from(files)
+        .filter((file) => file.type.startsWith("image/") && file.size <= 20 * 1024 * 1024)
+        .slice(0, MAX_CARDS - current.length);
+      if (!accepted.length) return 0;
+
+      // 每批只确定一次尺寸，后续增删照片或场景降档不重建已有纹理。
+      const size =
+        lowResolution || current.length + accepted.length === MAX_CARDS
+          ? TEXTURE_LOW
+          : TEXTURE_HIGH;
+      const added = accepted.map((file) => {
+        const id = `card-${++nextId.current}`;
+        queue.current.push({ id, file, size });
+        return { id, name: file.name };
+      });
+      commit([...current, ...added]);
+      drain();
+      return added.length;
+    },
+    [commit, drain, lowResolution],
+  );
+
   const clear = useCallback(() => {
-    cardsRef.current.forEach((c) => revokeLater(c.url));
+    queue.current = [];
     commit([]);
   }, [commit]);
 
-  // 卸载时兜底回收
-  useEffect(() => {
-    return () => {
-      // 卸载时把所有还活着的 objectURL 回收掉
-      cardsRef.current.forEach((c) => URL.revokeObjectURL(c.url));
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      queue.current = [];
+      cardsRef.current = [];
+    },
+    [],
+  );
 
-  return { cards, addFiles, removeCard, clear, max };
+  return { cards, addFiles, removeCard, clear };
 }

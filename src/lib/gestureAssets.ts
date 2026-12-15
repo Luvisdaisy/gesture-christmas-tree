@@ -25,6 +25,10 @@
  * 目录带版本号是故意的：缓存不可按 URL 刷新，换版本必须换 URL。
  */
 
+// 两种推理路径共用同一份 ESM，?url 只取地址，首屏不执行也不下载。
+import visionUrl from "@mediapipe/tasks-vision?url";
+export { visionUrl };
+
 /** 与 package.json 中 @mediapipe/tasks-vision 版本保持一致 */
 export const MP_VERSION = "1.3.0";
 
@@ -40,10 +44,11 @@ export const MODEL_SOURCES = [
 ] as const;
 
 /**
- * 下载顺序 = 真实加载顺序：wasm loader js → wasm 二进制 → 模型。
+ * 独立请求并行下载，等全部结束再交给 MediaPipe。
  * 只预热自托管那一份；兜底源是异常路径，不值得提前占带宽。
  */
 const PRELOAD_URLS: readonly string[] = [
+  visionUrl,
   `${WASM_SOURCES[0]}/vision_wasm_internal.js`,
   `${WASM_SOURCES[0]}/vision_wasm_internal.wasm`,
   MODEL_SOURCES[0],
@@ -77,22 +82,23 @@ export function getPrefetchProgress(): number | null {
 }
 
 /** 把 body 读完（并丢掉），浏览器才会把整份响应写进 HTTP 缓存 */
-async function drain(res: Response): Promise<void> {
+async function drain(res: Response, track: boolean): Promise<void> {
   if (!res.body) {
-    await res.arrayBuffer();
+    const bytes = await res.arrayBuffer();
+    if (track) loadedBytes += bytes.byteLength;
     return;
   }
   const reader = res.body.getReader();
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) loadedBytes += value.byteLength;
+    if (track && value) loadedBytes += value.byteLength;
   }
 }
 
-/** @returns 三个文件是否都成功读完（任何一个失败即整体放弃） */
+/** @returns 所有请求是否都成功读完（任何一个失败即整体放弃） */
 async function runPrefetch(): Promise<boolean> {
-  for (const url of PRELOAD_URLS) {
+  const results = await Promise.all(PRELOAD_URLS.map(async (url) => {
     try {
       const res = await fetch(url, {
         cache: "default",
@@ -100,13 +106,14 @@ async function runPrefetch(): Promise<boolean> {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) return false;
-      await drain(res);
+      await drain(res, url !== visionUrl);
+      return true;
     } catch {
       // 点击时还有完整的兜底链路（MediaPipe 自己重试 / 切 CDN），这里静默
       return false;
     }
-  }
-  return true;
+  }));
+  return results.every(Boolean);
 }
 
 /**
@@ -133,18 +140,7 @@ export function preloadGestureAssets(): void {
     });
 }
 
-/**
- * 启动前先等下载落地。
- * 否则 MediaPipe 会为同一个 URL 再发一次请求，白白多下一遍 11MB。
- * 超时兜底：下载卡住也不能把启动卡死。
- */
-export async function waitForPrefetch(timeoutMs = 60_000): Promise<void> {
-  const p = prefetchPromise;
-  if (!p) return;
-  await Promise.race([
-    p,
-    new Promise<void>((resolve) => {
-      window.setTimeout(resolve, timeoutMs);
-    }),
-  ]);
+// 每个 fetch 已有独立超时。初始化的超时从下载结束后开始计算。
+export async function waitForPrefetch(): Promise<void> {
+  await prefetchPromise;
 }

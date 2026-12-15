@@ -35,9 +35,9 @@ import { TREE } from "@/lib/treeGeometry";
 
 /** 三档画质：单向降级，不自动升回 */
 const QUALITY_STEPS = [
-  { count: 45_000, bloom: 1.2 },
-  { count: 30_000, bloom: 0.8 },
-  { count: 20_000, bloom: 0 },
+  { count: 45_000, bloom: 1.2, dpr: 1.5, levels: 8 },
+  { count: 30_000, bloom: 0.8, dpr: 1.25, levels: 5 },
+  { count: 20_000, bloom: 0, dpr: 1, levels: 0 },
 ] as const;
 
 /** 散开程度的时间常数 τ = 0.18s */
@@ -242,7 +242,6 @@ function GroundGlow() {
 /* ------------------------------------------------------------------ */
 function Scene() {
   const bus = useMemo(() => createGestureBus(), []);
-  const { cards, addFiles, removeCard, clear } = useImageUpload(12);
 
   const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
   const [reduced, setReduced] = useState(motion.matches);
@@ -264,7 +263,7 @@ function Scene() {
   const [quality, setQuality] = useState(pinned ?? (mobile ? 2 : 0));
 
   const step = QUALITY_STEPS[quality] ?? QUALITY_STEPS[0];
-  const urls = useMemo(() => cards.map((c) => c.url), [cards]);
+  const { cards, addFiles, removeCard, clear } = useImageUpload(mobile || quality === 2);
 
   const bloomRef = useRef<BloomEffect | null>(null);
 
@@ -328,7 +327,7 @@ function Scene() {
       onDrop={onDrop}
     >
       <Canvas
-        dpr={mobile ? 1 : [1, 1.5]}
+        dpr={mobile ? 1 : [1, step.dpr]}
         gl={{
           antialias: false,
           alpha: false,
@@ -353,14 +352,14 @@ function Scene() {
           bus={bus}
           bloomRef={bloomRef}
           baseBloom={step.bloom}
-          photoCount={urls.length}
+          photoCount={cards.length}
           reduced={reduced}
         />
 
         <Snowfall bus={bus} reduced={reduced} />
         <ParticleTree bus={bus} count={step.count} reduced={reduced} />
 
-        <PhotoCards bus={bus} urls={urls} reduced={reduced} />
+        <PhotoCards bus={bus} cards={cards} reduced={reduced} />
 
         <GroundGlow />
 
@@ -373,12 +372,13 @@ function Scene() {
               luminanceThreshold={1.01}
               luminanceSmoothing={0.16}
               mipmapBlur
+              levels={step.levels}
               radius={0.72}
             />
           </EffectComposer>
         )}
 
-        {pinned === null && (
+        {pinned === null && quality < QUALITY_STEPS.length - 1 && (
           <PerformanceGuard level={quality} onDegrade={degrade} />
         )}
       </Canvas>

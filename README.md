@@ -42,15 +42,17 @@ src/
     LanguageProvider.tsx    # 语言上下文：读/写 localStorage、同步 <html lang> 与 meta
   hooks/
     useHandGestures.ts      # MediaPipe 初始化 + 摄像头 + 推理循环 → 五指姿态写 bus
-    useImageUpload.ts       # 文件选择、objectURL 生命周期
+    useImageUpload.ts       # 上传队列、限制并发解码、选择纹理尺寸
   lib/
     constants.ts            # 自转/画廊/卡片尺寸/环绕半径/姿态阈值等全部可调参数
-    treeGeometry.ts         # 45k 粒子的树形/星云坐标、颜色、尺寸
+    treeGeometry.ts         # 按初始画质生成 20k / 30k / 45k 粒子
     fingerPose.ts           # 五指伸直度 → 姿态分类（OPEN/FIST/POINT）+ 三层去抖
     gestureMath.ts          # 阻尼与插值
     gestureStateMachine.ts  # 纯函数状态机（FOCUSED / GALLERY / IDLE）
     gestureAssets.ts        # WASM / 模型地址、按需下载与进度
-    composePhotoTexture.ts  # 图片 → CanvasTexture（铺满 + 细白边）
+    handInference.ts        # Worker 通信、超时和主线程回退
+    hand.worker.ts          # MediaPipe 视频帧推理，优先 GPU
+    composePhotoTexture.ts  # 一次解码生成相框画布和 96px 缩略图
 public/
   wasm/1.3.0/               # MediaPipe Vision WASM（同源自托管）
   models/                   # hand_landmarker 模型
