@@ -17,11 +17,11 @@
  * - 朝向永远是 billboard：quaternion.copy(camera.quaternion)。
  * - 聚焦（FOCUSED）：放大到相机前方，其余压暗，粒子树降亮。
  *
- * 唯一允许的 setState 是聚焦切换那一瞬间；动画全部走材质的 opacity 与对象的
+ * 聚焦状态保存在 ref 中，动画全部走材质的 opacity 与对象的
  * position/scale，不新建材质对象、不重建纹理。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
@@ -47,7 +47,7 @@ import {
   TWO_RING_THRESHOLD,
   ringRadiusForY,
 } from "@/lib/constants";
-import { composePhotoTexture, textureSizeFor } from "@/lib/composePhotoTexture";
+import type { CardItem } from "@/hooks/useImageUpload";
 import { isGalleryEntry, type GestureState } from "@/lib/gestureStateMachine";
 import type { GestureBus } from "@/hooks/useHandGestures";
 
@@ -91,60 +91,24 @@ const mod = (v: number, m: number) => ((v % m) + m) % m;
 /* ------------------------------------------------------------------ */
 /* 纹理：图片加载后预合成一次，卸载时 dispose                          */
 /* ------------------------------------------------------------------ */
-function useComposedTexture(
-  url: string,
-  width: number,
-  height: number,
-  anisotropy: number,
-) {
-  const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let created: THREE.CanvasTexture | null = null;
-
-    const img = new Image();
-    img.decoding = "async";
-    img.onload = () => {
-      if (cancelled) return;
-      created = composePhotoTexture(img, { width, height, anisotropy });
-      setTexture(created);
-    };
-    img.src = url;
-
-    return () => {
-      cancelled = true;
-      created?.dispose();
-    };
-  }, [url, width, height, anisotropy]);
-
-  return texture;
-}
-
-/* ------------------------------------------------------------------ */
-/* 单张卡片                                                            */
-/* ------------------------------------------------------------------ */
-function Photo({
-  url,
-  width,
-  height,
-  anisotropy,
-}: {
-  url: string;
-  width: number;
-  height: number;
+function Photo({ canvas, anisotropy }: {
+  canvas: HTMLCanvasElement;
   anisotropy: number;
 }) {
-  const texture = useComposedTexture(url, width, height, anisotropy);
-  const aspect = texture ? texture.image.width / texture.image.height : CARD_W / CARD_H;
-  const displayWidth = Math.min(CARD_W, CARD_H * aspect);
+  const texture = useMemo(() => {
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = anisotropy;
+    return map;
+  }, [canvas, anisotropy]);
+  useEffect(() => () => texture.dispose(), [texture]);
 
+  const scale = Math.min(CARD_W / canvas.width, CARD_H / canvas.height);
   return (
     <mesh>
-      <planeGeometry args={[displayWidth, displayWidth / aspect]} />
+      <planeGeometry args={[canvas.width * scale, canvas.height * scale]} />
       <meshBasicMaterial
-        map={texture ?? undefined}
-        color={texture ? "#ffffff" : "#e8e2d2"}
+        map={texture}
         side={THREE.DoubleSide}
         transparent
         opacity={1}
@@ -158,12 +122,14 @@ function Photo({
 /* 卡片组                                                              */
 /* ------------------------------------------------------------------ */
 
-type CardAnim = { focus: number; opacity: number; applied: number };
+type CardAnim = { focus: number; opacity: number; entry: number; applied: number };
 
-type Props = { urls: string[]; bus: GestureBus };
+type Props = { reduced: boolean; cards: CardItem[]; bus: GestureBus };
 
-export default function PhotoCards({ urls, bus }: Props) {
-  const total = urls.length;
+export default function PhotoCards({ cards, bus, reduced }: Props) {
+  // 预留排队中照片的位置，避免每解码一张就改变整圈布局。
+  const ids = useMemo(() => cards.map((card) => card.id), [cards]);
+  const total = ids.length;
   const layout = useMemo(() => buildLayout(total), [total]);
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -173,18 +139,12 @@ export default function PhotoCards({ urls, bus }: Props) {
     return Math.min(max, 8);
   }, [gl]);
 
-  const texSize = useMemo(() => textureSizeFor(total), [total]);
   const spacing = CARD_W * GALLERY_SPACING_RATIO;
 
-  /**
-   * 唯一允许的低频 state：进入 / 退出聚焦各触发一次。
-   * 位置、缩放、透明度全部由 useFrame 直接改对象，不依赖这个值。
-   */
-  const [, setFocusedId] = useState<string | null>(null);
   const focusedRef = useRef<string | null>(null);
 
   const groups = useRef<Array<THREE.Group | null>>([]);
-  const anims = useRef<Array<CardAnim>>([]);
+  const anims = useRef(new Map<string, CardAnim>());
 
   /** 环绕 ↔ 画廊的形态混合，0 = 全部在环上，1 = 全部在画廊 */
   const galleryBlend = useRef(0);
@@ -212,28 +172,32 @@ export default function PhotoCards({ urls, bus }: Props) {
     [],
   );
 
-  useEffect(() => {
-    anims.current = Array.from({ length: total }, (_, i) =>
-      anims.current[i] ?? { focus: 0, opacity: 1, applied: -1 },
-    );
+  // 按 ID 延续动画，删除或追加时其余照片不会重新飞入。
+  useLayoutEffect(() => {
+    const next = new Map<string, CardAnim>();
+    let added = 0;
+    for (const id of ids) {
+      next.set(id, anims.current.get(id) ?? {
+        focus: 0, opacity: 1, entry: -0.095 * added++, applied: -1,
+      });
+    }
+    anims.current = next;
     groups.current.length = total;
-  }, [total]);
+  }, [ids, total]);
 
   // 卡片被移除 / 换图时，若正在聚焦则退出
   useEffect(() => {
-    if (focusedRef.current && !urls.includes(focusedRef.current)) {
+    if (focusedRef.current && !ids.includes(focusedRef.current)) {
       focusedRef.current = null;
       bus.focusActive = false;
-      setFocusedId(null);
     }
-  }, [urls, bus]);
+  }, [ids, bus]);
 
   const enterFocus = useCallback(
     (id: string) => {
       if (focusedRef.current === id) return;
       focusedRef.current = id;
       bus.focusActive = true;
-      setFocusedId(id); // 只在切换瞬间 setState
     },
     [bus],
   );
@@ -242,7 +206,6 @@ export default function PhotoCards({ urls, bus }: Props) {
     if (!focusedRef.current) return;
     focusedRef.current = null;
     bus.focusActive = false;
-    setFocusedId(null);
   }, [bus]);
 
   useFrame((state, rawDelta) => {
@@ -264,7 +227,7 @@ export default function PhotoCards({ urls, bus }: Props) {
 
     /* ---------------- 形态混合：环绕 ↔ 画廊（λ=5，约 0.6s） ------- */
     if (!focusedRef.current) {
-      galleryBlend.current = damp(
+      galleryBlend.current = reduced ? Number(galleryPose) : damp(
         galleryBlend.current,
         galleryPose ? 1 : 0,
         LAMBDA_GALLERY,
@@ -337,10 +300,14 @@ export default function PhotoCards({ urls, bus }: Props) {
     /* ---------------- 聚焦位姿 ---------------- */
     camera.getWorldDirection(forward);
     focusPos.copy(camera.position).addScaledVector(forward, FOCUS_DISTANCE);
+    // 聚焦平面和画廊平面在竖屏下相距较远，按实际聚焦深度限幅。
+    const focusHeight = 2 * tanHalfFov * FOCUS_DISTANCE;
+    // 上下各预留约 101px 给标题与缩略图。
+    const focusFraction = clamp(1 - 202 / state.size.height, 0.56, 0.82);
     const focusScale = Math.min(
       FOCUS_SCALE_MAX,
-      (visH * 0.82) / CARD_H,
-      (visW * 0.82) / CARD_W,
+      (focusHeight * focusFraction) / CARD_H,
+      (focusHeight * aspect * 0.86) / CARD_W,
     );
 
     /* ---------------- 第一遍：布局坐标 + 最近照片候选 ---------------- */
@@ -354,7 +321,7 @@ export default function PhotoCards({ urls, bus }: Props) {
 
       // 环绕位
       const angle = l.baseAngle + bus.sceneRotationY;
-      const floatY = Math.sin((elapsed * TAU) / FLOAT_PERIOD + i * 1.9) * FLOAT_AMP;
+      const floatY = reduced ? 0 : Math.sin((elapsed * TAU) / FLOAT_PERIOD + i * 1.9) * FLOAT_AMP;
       const radius = l.radius * layoutScale;
       const ox = Math.sin(angle) * radius;
       const oz = Math.cos(angle) * radius;
@@ -382,11 +349,19 @@ export default function PhotoCards({ urls, bus }: Props) {
       tmp.set(x, y, z).project(camera);
 
       // 只比距离，不做命中判定：POINT 不要求指哪打哪
-      if (canFocusRing && camDepth < nearestDist) {
+      if (canFocusRing && cards[i].photo && camDepth < nearestDist) {
         nearestDist = camDepth;
-        nearestId = urls[i];
+        nearestId = ids[i];
       }
-      // 屏幕外侧 15%（|ndc.x| 0.7→1.0）线性淡出到 0.15
+      // 前排靠近相机时，底部照片的投影会越过屏幕。只修正绘制位置，
+      // 保持原始距离排序；进入画廊时解除限制，以保留两侧的轮播淡出。
+      const halfH = tanHalfFov * Math.max(1, rx * forward.x + ry * forward.y + rz * forward.z);
+      const halfW = halfH * aspect;
+      const limitX = Math.max(0, halfW * 0.97 - CARD_W * layoutScale * 0.52);
+      buf.x[i] = lerp(clamp(x, -limitX, limitX), x, gb);
+      const bottom = -0.94 + (CARD_H * layoutScale * 0.54) / halfH;
+      buf.y[i] += Math.max(0, bottom - tmp.y) * halfH * (1 - gb);
+      // 屏幕外侧 15% 线性淡出。
       const ax = Math.abs(tmp.x);
       const feather =
         ax <= GALLERY_FEATHER_START
@@ -412,35 +387,47 @@ export default function PhotoCards({ urls, bus }: Props) {
       const g = groups.current[i];
       if (!g) continue;
 
-      const isFocused = focusedRef.current === urls[i];
-      const a = (anims.current[i] ??= { focus: 0, opacity: 1, applied: -1 });
-
-      a.focus = damp(a.focus, isFocused ? 1 : 0, LAMBDA_CARD, dt);
+      const isFocused = focusedRef.current === ids[i];
+      const a = anims.current.get(ids[i]);
+      if (!a) continue;
+      a.focus = reduced ? Number(isFocused) : damp(a.focus, isFocused ? 1 : 0, LAMBDA_CARD, dt);
+      a.entry = reduced || isFocused ? 1 : Math.min(1, a.entry + dt / 0.8);
+      const t = Math.max(0, a.entry);
+      const enter = 1 - (1 - t) ** 3;
+      const fade = clamp(t * 3, 0, 1);
+      g.visible = fade > 0;
 
       // 透明度 = 聚焦压暗 × 画廊边缘羽化
       const feather = lerp(1, buf.feather[i] ?? 1, gb);
       const targetOpacity = (anyFocused ? (isFocused ? 1 : DIM_OPACITY) : 1) * feather;
       a.opacity = damp(a.opacity, targetOpacity, LAMBDA_CARD, dt);
 
-      const f = clamp(a.focus, 0, 1);
+      // 弧形入场与画廊转场只影响绘制，聚焦候选仍按原布局计算。
+      const f = THREE.MathUtils.smoothstep(a.focus, 0, 1);
+      const arc = reduced ? 0 : 4 * gb * (1 - gb);
+      const lift = (0.42 + 0.2 * (i % 3)) * arc;
+      const center = Math.max(0, 1 - Math.abs(buf.x[i]) / scaledSpacing);
       g.position.set(
-        lerp(buf.x[i] ?? 0, focusPos.x, f),
-        lerp(buf.y[i] ?? 0, focusPos.y, f),
-        lerp(buf.z[i] ?? 0, focusPos.z, f),
+        lerp(buf.x[i] * enter, focusPos.x, f),
+        lerp(lerp(-2.8, buf.y[i], enter) + Math.sin(t * Math.PI) * 1.3 + lift, focusPos.y, f),
+        lerp(buf.z[i] * enter + arc * 0.7, focusPos.z, f),
       );
-      g.scale.setScalar(lerp(layoutScale, focusScale, f));
+      const scale = layoutScale * (1 + 0.08 * gb * center);
+      g.scale.setScalar(lerp(scale * (0.3 + 0.7 * enter), focusScale, f));
 
-      // billboard：正面永远朝向相机
       g.quaternion.copy(camera.quaternion);
-
-      if (Math.abs(a.opacity - a.applied) > 0.002) {
-        a.applied = a.opacity;
-        g.traverse((obj) => {
-          const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
-          if (mat && "opacity" in mat) mat.opacity = a.opacity;
-        });
+      if (!reduced) {
+        g.rotateZ((1 - f) * (1 - gb) * (0.035 * Math.sin(i * 2.4 + 1) - 0.18 * (1 - enter)));
       }
 
+      const opacity = a.opacity * fade;
+      if (Math.abs(opacity - a.applied) > 0.002) {
+        a.applied = opacity;
+        g.traverse((obj) => {
+          const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
+          if (mat && "opacity" in mat) mat.opacity = opacity;
+        });
+      }
     }
   });
 
@@ -448,19 +435,14 @@ export default function PhotoCards({ urls, bus }: Props) {
 
   return (
     <group>
-      {urls.map((url, i) => (
+      {cards.map(({ id, photo }, i) => photo && (
         <group
-          key={url}
+          key={id}
           ref={(el) => {
             groups.current[i] = el;
           }}
         >
-          <Photo
-            url={url}
-            width={texSize.width}
-            height={texSize.height}
-            anisotropy={anisotropy}
-          />
+          <Photo canvas={photo.canvas} anisotropy={anisotropy} />
         </group>
       ))}
     </group>

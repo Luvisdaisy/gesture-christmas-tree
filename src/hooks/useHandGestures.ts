@@ -7,7 +7,7 @@
  * 1. @mediapipe/tasks-vision 只在客户端动态 import；WASM / 模型走 public/
  *    静态资源（同源，见 lib/gestureAssets），绝不进入 Serverless 打包体积
  *    （否则 Vercel 50MB 限制会炸）。CDN 只作兜底。
- * 2. 推理循环是独立的 requestAnimationFrame + 时间节流（~16fps），
+ * 2. 按视频新帧节流推理，优先使用 Worker，同时最多处理一帧，
  *    与 R3F 的 useFrame 完全分离；渲染循环只读 ref，不做推理。
  * 3. 通道全部写进"ref 语义"的 bus：不 setState，不触发重渲染。
  *
@@ -15,7 +15,7 @@
  *   （V5 起不再有瞄准通道：POINT 直接聚焦离屏幕最近的那张照片）
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MessageDescriptor } from "@/i18n/messages";
 import {
   createPoseDetector,
@@ -27,18 +27,16 @@ import {
 import { POSE } from "@/lib/constants";
 import {
   getPrefetchProgress,
-  MODEL_SOURCES,
   preloadGestureAssets,
-  WASM_SOURCES,
   waitForPrefetch,
 } from "@/lib/gestureAssets";
+import type { HandLandmarkerResult } from "@mediapipe/tasks-vision";
+import { createInference, mainInference, type Inference } from "@/lib/handInference";
 import type { GestureState } from "@/lib/gestureStateMachine";
 
 /* ------------------------------------------------------------------ */
 /* 常量                                                                */
 /* ------------------------------------------------------------------ */
-
-/** WASM / 模型地址与首屏预热都收在 lib/gestureAssets（自托管优先，CDN 兜底） */
 
 /** 推理节流：60ms ≈ 16fps，手势是低频信号，不需要跟随渲染帧率 */
 const INFER_INTERVAL_MS = 60;
@@ -123,6 +121,7 @@ export type GestureBus = {
   handPresentRef: { current: boolean };
 
   landmarks: Landmark[] | null;
+  drawPreview?: () => void;
 
   status: HandStatus;
   /** 当前提示：只存文案键（+ 参数），由 HUD 按当前语言渲染 —— 切语言时提示会同步变 */
@@ -182,22 +181,33 @@ export function createGestureBus(): GestureBus {
 /* Hook                                                                */
 /* ------------------------------------------------------------------ */
 
-type HandLandmarker = import("@mediapipe/tasks-vision").HandLandmarker;
+// 下载和模型初始化分开计时。停止、超时或重试时取消旧会话。
+async function initialize(controller: AbortController, fallback = false) {
+  const { signal } = controller;
+  signal.throwIfAborted();
+  const timer = window.setTimeout(() => controller.abort(new HandSetupError("timeout")), MODEL_TIMEOUT_MS);
+  let cancel: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+  try {
+    return await Promise.race([
+      fallback ? mainInference(signal) : createInference(signal),
+      cancelled,
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", cancel!);
+  }
+}
 
 export function useHandGestures(bus: GestureBus) {
-  const landmarkerRef = useRef<HandLandmarker | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const session = useRef<AbortController | null>(null);
+  const engine = useRef<Inference | null>(null);
+  const cancelFrame = useRef<(() => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  /**
-   * 尝试序号：每次 start() 自增，旧尝试在下一个 await 检查点发现序号变了就自行退出。
-   * 比布尔锁好在——加载中再点"重试"能真正重来，而不是被静默吞掉。
-   */
-  const attemptRef = useRef(0);
-  const aliveRef = useRef(true);
-
-  const detectorRef = useRef(createPoseDetector());
-  const lastInferRef = useRef(0);
-  const lastVideoTimeRef = useRef(-1);
+  const [detector] = useState(createPoseDetector);
 
   const parkVideo = useCallback(() => {
     const v = bus.videoEl;
@@ -206,28 +216,23 @@ export function useHandGestures(bus: GestureBus) {
     if (v.parentElement !== document.body) document.body.appendChild(v);
   }, [bus]);
 
-  const stopLoop = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-  }, []);
-
   const resetGesture = useCallback(() => {
     bus.handPresentRef.current = false;
     bus.landmarks = null;
     bus.pose = "NONE";
     bus.fingerPhases = { ...NO_PHASES };
-    detectorRef.current.reset();
-  }, [bus]);
+    detector.reset();
+    bus.drawPreview?.();
+  }, [bus, detector]);
 
   const stop = useCallback(() => {
-    // 让所有在飞的尝试失效：否则关掉摄像头后，还在下载的模型建完又会把循环拉起来
-    attemptRef.current += 1;
-    stopLoop();
+    session.current?.abort();
+    session.current = null;
+    cancelFrame.current?.();
+    cancelFrame.current = null;
     resetGesture();
-    landmarkerRef.current?.close();
-    landmarkerRef.current = null;
+    engine.current?.close();
+    engine.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     const v = bus.videoEl;
@@ -239,78 +244,12 @@ export function useHandGestures(bus: GestureBus) {
     bus.status = "idle";
     bus.progress = null;
     bus.message = { key: "hand.message.closed" };
-  }, [bus, resetGesture, stopLoop]);
+  }, [bus, resetGesture]);
 
-  /** 建立 landmarker：WASM 源依次降级（自托管 → CDN），模型源同样降级，GPU 失败回退 CPU */
-  const createLandmarker = useCallback(async () => {
-    // 首屏预热还在跑就先等它落地：否则 MediaPipe 会对同一个 URL 再发一遍请求，
-    // 白白多下 11MB，而且两个下载互相抢带宽，反而更慢。
-    await waitForPrefetch();
-
-    const vision = await import("@mediapipe/tasks-vision");
-    type WasmFileset = Awaited<
-      ReturnType<typeof vision.FilesetResolver.forVisionTasks>
-    >;
-    let lastError: unknown = null;
-
-    for (const wasmSource of WASM_SOURCES) {
-      let fileset: WasmFileset;
-      try {
-        fileset = await vision.FilesetResolver.forVisionTasks(wasmSource);
-      } catch (err) {
-        lastError = err;
-        continue;
-      }
-
-      for (const modelSource of MODEL_SOURCES) {
-        for (const delegate of ["GPU", "CPU"] as const) {
-          try {
-            return await vision.HandLandmarker.createFromOptions(fileset, {
-              baseOptions: {
-                modelAssetPath: modelSource,
-                delegate,
-              },
-              runningMode: "VIDEO",
-              numHands: 1,
-              minHandDetectionConfidence: 0.5,
-              minHandPresenceConfidence: 0.5,
-              minTrackingConfidence: 0.5,
-            });
-          } catch (err) {
-            lastError = err;
-          }
-        }
-      }
-    }
-    throw lastError ?? new Error("HandLandmarker init failed");
-  }, []);
-
-  /* ---------------------------- 推理循环 ---------------------------- */
-  const tick = useCallback(() => {
-    rafRef.current = requestAnimationFrame(tick);
-    const now = performance.now();
-    if (now - lastInferRef.current < INFER_INTERVAL_MS) return;
-
-    const landmarker = landmarkerRef.current;
-    const video = bus.videoEl;
-    if (!landmarker || !video || video.readyState < 2) return;
-    // 同一帧不重复推理
-    if (video.currentTime === lastVideoTimeRef.current) return;
-    lastVideoTimeRef.current = video.currentTime;
-    lastInferRef.current = now;
-
-    let result: import("@mediapipe/tasks-vision").HandLandmarkerResult;
-    try {
-      result = landmarker.detectForVideo(video, now);
-    } catch {
-      return;
-    }
-
+  const applyResult = useCallback((result: HandLandmarkerResult) => {
     const hand = result.landmarks?.[0];
     const world = result.worldLandmarks?.[0];
-    // 新版字段是 handedness，旧版是 handednesses；两个都兜一下，拿不到就当 1（放行）
-    const score =
-      result.handedness?.[0]?.[0]?.score ?? result.handednesses?.[0]?.[0]?.score ?? 1;
+    const score = result.handedness?.[0]?.[0]?.score ?? 1;
 
     /* ---------------- 可信度门控：低置信 / 手太小 → 当作没手 ----------------
        手性置信度低（半出画、运动模糊）或手掌归一化尺寸过小（离镜头太远）时，
@@ -321,44 +260,38 @@ export function useHandGestures(bus: GestureBus) {
     /* ---------------- 通道：五指姿态 ---------------- */
     // 优先用 worldLandmarks（米制 3D）：手指指向相机时不会被透视前缩误判成弯曲
     const geometry = trusted ? (world && world.length >= 21 ? world : hand) : null;
-    const frame = detectorRef.current.update(geometry);
+    const frame = detector.update(geometry);
     bus.pose = frame.pose;
     bus.fingerPhases = frame.fingers;
     bus.handPresentRef.current = trusted;
 
-    if (!hand) {
-      bus.landmarks = null;
-      return;
+    // 无手时只清一次画布。低置信的关键点仍用于预览。
+    if (hand || bus.landmarks) {
+      bus.landmarks = hand ?? null;
+      bus.drawPreview?.();
     }
-
-    // 骨架预览始终跟随真实检测结果（低置信也画，方便用户调整手的位置）
-    bus.landmarks = hand.map((p) => ({ x: p.x, y: p.y, z: p.z }));
-  }, [bus]);
+  }, [bus, detector]);
 
   /* ------------------------------ start ----------------------------- */
   const start = useCallback(async () => {
     if (bus.status === "running") return;
 
-    // 用户主动开启手势（点"开启手势控制"/呼出摄像头/错误重试）时才下载
-    // 11MB 的 wasm + 模型：不再首屏预热，避免给只看一眼的访客白送流量。
-    // 放在这里而不是各个按钮上，是因为所有入口最终都走 start()。
-    preloadGestureAssets();
-
-    // 新尝试：让上一次（可能还卡在下载里）的尝试自行作废，重试才有意义
-    const attempt = ++attemptRef.current;
-    const isCurrent = () => aliveRef.current && attemptRef.current === attempt;
-
+    stop();
+    const controller = new AbortController();
+    session.current = controller;
+    const isCurrent = () => session.current === controller;
     bus.status = "loading";
     bus.message = { key: "hand.message.requestingCamera" };
+    preloadGestureAssets();
 
-    // 旧尝试遗留的摄像头先收掉，新尝试会自己建
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    if (bus.videoEl) {
-      bus.videoEl.srcObject = null;
-      bus.videoEl.remove();
-      bus.videoEl = null;
-    }
+    const fail = (err: unknown) => {
+      if (!isCurrent()) return;
+      stop();
+      const name = (err as DOMException)?.name;
+      const denied = name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError";
+      bus.status = denied ? "denied" : "error";
+      bus.message = denied ? { key: "hand.message.denied" } : describeHandError(err);
+    };
 
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -414,66 +347,76 @@ export function useHandGestures(bus: GestureBus) {
         }
       }, 400);
 
-      let timedOut = false;
-      const work = createLandmarker();
-      let landmarker: HandLandmarker | null = null;
+      const clearProgress = () => window.clearInterval(progressTimer);
+      controller.signal.addEventListener("abort", clearProgress, { once: true });
       try {
-        landmarker = await Promise.race([
-          work,
-          new Promise<null>((resolve) => {
-            window.setTimeout(() => {
-              timedOut = true;
-              resolve(null);
-            }, MODEL_TIMEOUT_MS);
-          }),
-        ]);
+        await waitForPrefetch();
+        if (!isCurrent()) return;
+        const ready = await initialize(controller);
+        if (!isCurrent()) {
+          ready.close();
+          return;
+        }
+        engine.current = ready;
       } finally {
-        window.clearInterval(progressTimer);
+        clearProgress();
+        controller.signal.removeEventListener("abort", clearProgress);
       }
-
-      if (timedOut) {
-        // 超时后底层可能还会建成功，回收掉，别留一个没人用的实例
-        void work.then((l) => l?.close()).catch(() => {});
-        throw new HandSetupError("timeout");
-      }
-      if (!landmarker) throw new HandSetupError("model");
-      if (!isCurrent()) {
-        landmarker.close();
-        return;
-      }
-      landmarkerRef.current = landmarker;
 
       bus.status = "running";
       bus.message = { key: "hand.message.ready" };
       bus.progress = null;
-      stopLoop();
-      lastInferRef.current = 0;
-      lastVideoTimeRef.current = -1;
-      rafRef.current = requestAnimationFrame(tick);
+
+      let lastInfer = -Infinity;
+      let lastVideoTime = -1;
+      let busy = false;
+      let frameId: number;
+      const useVideoFrames = typeof video.requestVideoFrameCallback === "function";
+      cancelFrame.current = () => {
+        if (useVideoFrames) video.cancelVideoFrameCallback(frameId);
+        else cancelAnimationFrame(frameId);
+      };
+      const schedule = () => {
+        frameId = useVideoFrames ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
+      };
+      const tick = async (now: number, metadata?: VideoFrameCallbackMetadata) => {
+        if (!isCurrent()) return;
+        schedule();
+        const current = engine.current;
+        const time = metadata?.mediaTime ?? video.currentTime;
+        if (busy || !current || video.readyState < 2 || time === lastVideoTime ||
+            now - lastInfer < INFER_INTERVAL_MS) return;
+        lastVideoTime = time;
+        lastInfer = now;
+        busy = true;
+        try {
+          const result = await current.detect(video, now);
+          if (isCurrent()) applyResult(result);
+        } catch (error) {
+          if (!isCurrent()) return;
+          if (!current.worker) {
+            fail(error);
+            return;
+          }
+          // 某些设备初始化成功却无法传输视频帧，保留摄像头并切回主线程。
+          current.close();
+          resetGesture();
+          try {
+            const replacement = await initialize(controller, true);
+            if (isCurrent()) engine.current = replacement;
+            else replacement.close();
+          } catch (fallbackError) {
+            fail(fallbackError);
+          }
+        } finally {
+          busy = false;
+        }
+      };
+      schedule();
     } catch (err) {
-      // 已被新的尝试 / stop() 取代：什么都不用做，现场交给接管方
-      if (!isCurrent()) return;
-
-      const name = (err as DOMException)?.name ?? "";
-      const denied =
-        name === "NotAllowedError" ||
-        name === "PermissionDeniedError" ||
-        name === "SecurityError";
-
-      bus.status = denied ? "denied" : "error";
-      bus.progress = null;
-      bus.message = denied ? { key: "hand.message.denied" } : describeHandError(err);
-
-      // 摄像头已拿到但模型失败：把轨道收掉，避免指示灯常亮
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      if (bus.videoEl) {
-        bus.videoEl.srcObject = null;
-        bus.videoEl.remove();
-        bus.videoEl = null;
-      }
+      fail(err);
     }
-  }, [bus, createLandmarker, stopLoop, tick]);
+  }, [bus, applyResult, resetGesture, stop]);
 
   /* --------------------------- 生命周期 ---------------------------- */
   useEffect(() => {
@@ -482,17 +425,5 @@ export function useHandGestures(bus: GestureBus) {
     bus.parkVideo = parkVideo;
   }, [bus, start, stop, parkVideo]);
 
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      stopLoop();
-      landmarkerRef.current?.close();
-      landmarkerRef.current = null;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-      bus.videoEl?.remove();
-      bus.videoEl = null;
-    };
-  }, [bus, stopLoop]);
+  useEffect(() => stop, [stop]);
 }

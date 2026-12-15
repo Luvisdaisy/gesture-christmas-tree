@@ -1,26 +1,36 @@
-import * as THREE from "three";
-import { TEXTURE_DOWNGRADE_COUNT, TEXTURE_HIGH, TEXTURE_LOW } from "./constants";
+export type PreparedPhoto = { canvas: HTMLCanvasElement; thumbnail: string };
 
-export type ComposeOptions = {
-  /** 画布宽（像素） */
-  width: number;
-  /** 画布高（像素） */
-  height: number;
-  /** 由 renderer.capabilities.getMaxAnisotropy() 传入 */
-  anisotropy?: number;
-};
+export async function preparePhoto(file: File, size: number): Promise<PreparedPhoto> {
+  if (typeof createImageBitmap === "function") {
+    const bitmap = await createImageBitmap(file).catch(() => null);
+    if (bitmap) {
+      try {
+        return composePhoto(bitmap, size);
+      } finally {
+        bitmap.close();
+      }
+    }
+  }
 
-/** 卡片数量多时降纹理分辨率，省显存 */
-export function textureSizeFor(cardCount: number) {
-  return cardCount > TEXTURE_DOWNGRADE_COUNT ? TEXTURE_LOW : TEXTURE_HIGH;
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await image.decode();
+    return composePhoto(image, size);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
-export function composePhotoTexture(
-  image: HTMLImageElement,
-  { width: maxEdge, anisotropy = 4 }: ComposeOptions,
-): THREE.CanvasTexture {
-  const iw = image.naturalWidth || image.width;
-  const ih = image.naturalHeight || image.height;
+function composePhoto(
+  image: HTMLImageElement | ImageBitmap,
+  maxEdge: number,
+): PreparedPhoto {
+  const iw = "naturalWidth" in image ? image.naturalWidth : image.width;
+  const ih = "naturalHeight" in image ? image.naturalHeight : image.height;
+  if (!iw || !ih) throw new Error("Invalid photo dimensions");
+
   // 按短边计算两圈等宽像素边框，预留边框后再等比缩放原图。
   const scale = maxEdge / Math.max(iw, ih);
   const shortEdge = Math.min(iw, ih) * scale;
@@ -43,12 +53,12 @@ export function composePhotoTexture(
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(image, margin, margin, w, h);
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = anisotropy;
-  texture.needsUpdate = true;
-  return texture;
+  const thumb = document.createElement("canvas");
+  const previewScale = 96 / maxEdge;
+  thumb.width = Math.max(1, Math.round(canvas.width * previewScale));
+  thumb.height = Math.max(1, Math.round(canvas.height * previewScale));
+  const preview = thumb.getContext("2d");
+  if (!preview) throw new Error("Thumbnail canvas unavailable");
+  preview.drawImage(canvas, 0, 0, thumb.width, thumb.height);
+  return { canvas, thumbnail: thumb.toDataURL("image/png") };
 }

@@ -5,11 +5,11 @@
  * 以及颜色 / 尺寸 / 相位。全部写入 Float32Array，供 BufferGeometry 直接上传。
  *
  * 设计要点：
- * 1. 用确定性随机（mulberry32），保证每次构建一致，也让 LOD 降级时
- *    "截断尾部 N 个粒子"在统计上仍是一份均匀采样，视觉不会整块塌陷。
+ * 1. 用确定性随机（mulberry32），保证每次构建一致，固定树顶和灯带配额，
+ *    让直接生成低档和运行时截断高档得到相同的粒子。
  * 2. 圆锥内采样按体积均匀：y 的 CDF ∝ 1-(1-h)^3，所以 h = 1-∛(1-u)。
- * 3. 颜色以深祖母绿为主体、暖金为灯光，亮度落在 0.8 阈值两侧，
- *    使 Bloom 只吃"灯光"而不吃整棵树，形成金色光晕而非整体过曝。
+ * 3. 颜色以深祖母绿为主体、暖金为灯光，保留 HDR 高光，
+ *    让灯带高光参与泛光，保留树身明暗层次。
  */
 
 import { TAU } from "./gestureMath";
@@ -39,12 +39,14 @@ export type TreeBuffers = {
   colors: Float32Array;
   /** 尺寸系数，shader 里再乘 uSize */
   sizes: Float32Array;
+  /** 0 枝叶，1 螺旋灯带，2 树顶星 */
+  layers: Float32Array;
   /** 闪烁相位 0..TAU */
   phases: Float32Array;
 };
 
 /** 确定性随机数发生器 */
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -55,7 +57,7 @@ function mulberry32(seed: number) {
   };
 }
 
-/* 调色板：数值经过预乘，暖金亮度略高于 0.8 的 Bloom 阈值，
+/* 调色板：数值经过预乘，暖金保留高亮，
    深祖母绿刻意低于阈值，只做体积感。 */
 const GOLD = [1.28, 0.84, 0.24] as const;
 const GOLD_BRIGHT = [1.72, 1.18, 0.44] as const;
@@ -88,13 +90,14 @@ export function createTreeBuffers(
   const chaos = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
+  const layers = new Float32Array(count);
   const phases = new Float32Array(count);
 
   const color: [number, number, number] = [0, 0, 0];
 
   // 配额：顶部星芒 / 金色灯串 / 其余树身
-  const TOPPER = Math.round(count * 0.016);
-  const GARLAND = Math.round(count * 0.105);
+  const TOPPER = Math.round(PARTICLE_COUNT * 0.016);
+  const GARLAND = Math.round(PARTICLE_COUNT * 0.105);
   let garlandIndex = 0;
 
   for (let i = 0; i < count; i++) {
@@ -105,22 +108,28 @@ export function createTreeBuffers(
     let size = 0.8;
 
     if (i < TOPPER) {
-      /* ---------------- 树顶星芒：小而亮的球状簇 ---------------- */
-      const rr = Math.pow(rand(), 1.6) * 0.46;
-      const theta = rand() * TAU;
-      const phi = Math.acos(2 * rand() - 1);
-      x = Math.sin(phi) * Math.cos(theta) * rr;
-      y = TREE.TOP_Y + Math.cos(phi) * rr * 1.15 + 0.02;
-      z = Math.sin(phi) * Math.sin(theta) * rr;
+      // 十条轮廓边均匀采样，少量内层星尘填充星面。
+      layers[i] = 2;
+      const edge = i % 10;
+      const a = edge * Math.PI / 5;
+      const b = a + Math.PI / 5;
+      const r0 = edge % 2 ? 0.245 : 0.59;
+      const r1 = edge % 2 ? 0.59 : 0.245;
+      const t = rand();
+      const radius = rand() < 0.55 ? 0.97 + rand() * 0.06 : Math.sqrt(rand());
+      x = (Math.sin(a) * r0 * (1 - t) + Math.sin(b) * r1 * t) * radius;
+      y = TREE.TOP_Y + 0.15 + (Math.cos(a) * r0 * (1 - t) + Math.cos(b) * r1 * t) * radius;
+      z = (rand() - 0.5) * 0.08;
       mix(GOLD_BRIGHT, IVORY, rand(), color);
-      size = 1.35 + rand() * 0.9;
+      size = 0.85 + rand() * 0.38;
     } else if (i < TOPPER + GARLAND) {
+      layers[i] = 1;
       /* ---------------- 金色灯串：绕树螺旋 ---------------- */
       const t = garlandIndex++ / Math.max(1, GARLAND - 1);
       const gy = TREE.BASE_Y + 0.35 + t * (TREE.HEIGHT - 1.0);
       const hf = (gy - TREE.BASE_Y) / TREE.HEIGHT;
       const rMax = TREE.BASE_RADIUS * (1 - hf);
-      const ang = t * TAU * 8.2 + 0.55;
+      const ang = t * TAU * 6.3 + 0.55;
       const r = rMax * (0.95 + rand() * 0.07) + 0.02;
       x = Math.cos(ang) * r;
       y = gy + (rand() - 0.5) * 0.075;
@@ -181,5 +190,5 @@ export function createTreeBuffers(
     phases[i] = rand() * TAU;
   }
 
-  return { count, positions, chaos, colors, sizes, phases };
+  return { count, positions, chaos, colors, sizes, layers, phases };
 }

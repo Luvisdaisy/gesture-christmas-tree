@@ -2,7 +2,7 @@
  * constants.ts
  * ------------------------------------------------------------------
  * 集中放可调参数：自转速度、画廊滚动速度、卡片尺寸、环绕半径、
- * 画廊平面位置、纹理分辨率。改观感只改这里。
+ * 画廊平面位置、纹理长边上限。改观感只改这里。
  */
 
 /* ------------------------------------------------------------------ */
@@ -54,9 +54,9 @@ export function getGallerySpeedTarget(photoCount: number): number {
 /** 速度本身的阻尼：λ=1.5 ≈ 2s 完成 95% 过渡，图片增删时不跳速 */
 export const LAMBDA_SPEED = 1.5;
 
-/** 卡片最大尺寸 */
+/** 卡片在场景中的最大宽高，实际尺寸随照片比例变化 */
 export const CARD_W = 3.4;
-export const CARD_H = CARD_W / 1.5; // 2.2667
+export const CARD_H = CARD_W / 1.5;
 
 /** 环绕半径：中下部最宽（9.5–11） */
 export const RING_R_MAX = 11;
@@ -117,10 +117,9 @@ export const POSE = {
   MIN_HAND_SCORE: 0.6,
 } as const;
 
-/** 纹理分辨率：卡片数 > 12 时降到 768×512，省显存 */
-export const TEXTURE_HIGH = { width: 1024, height: 683 };
-export const TEXTURE_LOW = { width: 768, height: 512 };
-export const TEXTURE_DOWNGRADE_COUNT = 12;
+/** 纹理长边上限：移动端、低画质及满额批次使用小纹理 */
+export const TEXTURE_HIGH = 1024;
+export const TEXTURE_LOW = 768;
 
 /** 阻尼系数（λ = 1/τ） */
 export const LAMBDA_CARD = 6; // 卡片位置/缩放/透明度

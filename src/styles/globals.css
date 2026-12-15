@@ -25,6 +25,10 @@
 
 :root {
   --night: #04070a;
+  --champagne: #f5d697;
+  --ivory: #fff3d8;
+  --safe-bottom: max(24px, env(safe-area-inset-bottom));
+  --safe-top: max(20px, env(safe-area-inset-top));
 }
 
 html,
@@ -111,27 +115,17 @@ canvas {
 
 /* ---------------- 左上角品牌区 ---------------- */
 
-/* 花字 "Merry Christmas"：品牌区第一行，字号最大（必须显著大于下方昵称）
-   Lugrasimo 每个字符比常见花体宽不少（整串 ≈9.2em），所以 vw 系数按"整串能塞进
-   一行、且不压到右上角工具栏"来标定：窄屏下限 22px，宽屏上限 76px。 */
+/* 为花体尾笔留出空间，窄屏也要完整显示。 */
 .brand-script {
   font-family: "Brand Script", system-ui, sans-serif;
-  font-size: clamp(22px, 6.4vw, 60px);
-  /* 1.2 而不是 1.05：花字有较长的下行笔画，行高太紧会压到下面那行昵称 */
-  line-height: 1.2;
-  letter-spacing: 0.015em;
-  background: linear-gradient(
-    100deg,
-    #f5c542 0%,
-    #fff6d0 38%,
-    #e8b93a 66%,
-    #f5c542 100%
-  );
-  -webkit-background-clip: text;
+  font-size: clamp(17px, 5.7vw, 40px);
+  line-height: 1.45;
+  padding-right: 0.12em;
+  background: linear-gradient(110deg, var(--champagne), var(--ivory) 45%, #eac279);
   background-clip: text;
+  -webkit-background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 1px 12px rgba(245, 197, 66, 0.38))
-    drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
+  filter: drop-shadow(0 2px 12px rgb(242 192 97 / 22%));
 }
 
 /* 昵称弹层复用同一花字，但弹层内宽有限（395px 内容宽），这里单独压小，
@@ -143,7 +137,7 @@ canvas {
 
 /* 花字与昵称之间的呼吸间距（只影响布局，不参与文字渲染） */
 .brand-name-row {
-  margin-top: clamp(14px, 1.8vw, 24px);
+  margin-top: clamp(4px, 0.6vw, 10px);
 }
 
 /* 第二行：昵称。纯白实色、字号明显小于花字（约 0.5 倍）；
@@ -153,7 +147,7 @@ canvas {
 .brand-name {
   font-family: "Brand Nick", "PingFang SC", "Microsoft YaHei", system-ui,
     sans-serif;
-  font-size: clamp(14px, 3.2vw, 44px);
+  font-size: clamp(14px, 3.2vw, 25px);
   font-weight: 400;
   line-height: 1.2;
   letter-spacing: 0.02em;
@@ -255,6 +249,9 @@ html:lang(zh) .boot-inner p {
    这里允许卡片内部纵向滚动：.stage 整体是 touch-action:none，
    所以必须显式放开 pan-y，否则手机上滑不动。 */
 .guide-card {
+  background: linear-gradient(145deg, #19211ff5, #0b1011f5 75%);
+  border-color: rgb(245 214 151 / 24%);
+  box-shadow: 0 22px 80px #0009;
   max-height: calc(100vh - 2.5rem);
   max-height: calc(100dvh - 2.5rem);
   overflow-y: auto;
@@ -273,3 +270,130 @@ html:lang(zh) .boot-inner p {
   background: rgba(255, 255, 255, 0.14);
 }
 
+
+.guide-shade {
+  background: rgb(0 4 6 / 50%);
+  backdrop-filter: blur(5px);
+  cursor: default;
+}
+
+/* 横向空间够用时，指引与树并排，让开场的主体保持可见。 */
+@media (min-width: 1260px) and (min-aspect-ratio: 8/5) {
+  .guide-shade {
+    justify-content: flex-end;
+    padding-right: 3vw;
+    background: linear-gradient(90deg, transparent 50%, #02060666);
+    backdrop-filter: none;
+  }
+}
+
+.photo-tray {
+  bottom: var(--safe-bottom);
+  left: clamp(16px, 3vw, 40px);
+  max-width: min(60vw, 560px);
+}
+
+.photo-tray.is-empty {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.photo-upload {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding-inline: 20px;
+  border-radius: 999px;
+  border: 1px solid #f8dca17a;
+  background: #171813ed;
+  color: var(--champagne);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  transition: transform 200ms, box-shadow 200ms;
+}
+
+.is-empty .photo-upload {
+  min-height: 46px;
+  padding-inline: 27px;
+  background: linear-gradient(120deg, var(--ivory), var(--champagne) 65%, #dbb36c);
+  color: #281c09;
+  font-weight: 600;
+  box-shadow: 0 4px 30px #edbd541f;
+}
+
+.photo-upload:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 32px #efbd5340;
+}
+
+.photo-strip {
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: #f5d69766 transparent;
+}
+
+.pose-feedback {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  padding: 6px 16px;
+  border-radius: 24px;
+  background: #09100fe0;
+  color: var(--ivory);
+  font-size: 13px;
+  animation: pose-hint 1.6s ease both;
+}
+
+@keyframes pose-hint {
+  0%, 100% { opacity: 0; transform: translate(-50%, 5px); }
+  16%, 78% { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.stage button:focus-visible {
+  outline: 2px solid var(--champagne);
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .remove-photo {
+    opacity: 1;
+    align-items: start;
+    justify-content: end;
+    padding: 0 4px;
+    background: linear-gradient(225deg, #000b, transparent 55%);
+  }
+}
+
+@media (max-width: 767px) {
+  .scene-tools, .brand-mark {
+    top: var(--safe-top);
+  }
+
+  .photo-tray { max-width: calc(100vw - 32px); }
+  .camera-preview {
+    bottom: calc(var(--safe-bottom) + 108px);
+    right: 16px;
+    width: min(45vw, 200px);
+  }
+  .camera-preview > div:first-child { height: auto; aspect-ratio: 4/3; }
+  .guide-card input { font-size: 16px; }
+  .pose-feedback { top: calc(var(--safe-top) + 96px); }
+}
+
+@media (max-height: 510px) and (orientation: landscape) {
+  .photo-tray.is-empty { left: 20px; transform: none; }
+  .brand-script { font-size: min(3.7vw, 28px); }
+  .photo-tray { bottom: max(12px, env(safe-area-inset-bottom)); }
+  .camera-preview { bottom: 12px; }
+  .photo-tray:not(.is-empty) { max-width: 45vw; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pose-feedback { animation: none; transform: translateX(-50%); }
+  .photo-upload { transition: none; }
+  .photo-upload:hover { transform: none; }
+}

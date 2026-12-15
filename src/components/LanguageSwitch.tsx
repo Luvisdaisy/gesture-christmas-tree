@@ -35,10 +35,10 @@ export default function LanguageSwitch({ className = "" }: Props) {
             aria-pressed={active}
             lang={LANG_HTML[code]}
             title={active ? LANG_LABEL[code] : t(code === "zh" ? "lang.toZh" : "lang.toEn")}
-            className={`h-7 rounded-full px-2 text-[10.5px] leading-none tracking-[0.06em] transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold/70 ${
+            className={`h-8 rounded-full px-2.5 text-[11px] leading-none tracking-[0.06em] transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold/70 ${
               active
-                ? "bg-gold font-medium text-[#1a1204]"
-                : "text-white/45 hover:text-white/85"
+                ? "bg-[#f5d697] font-medium text-[#1a1204]"
+                : "text-white/75 hover:text-white"
             }`}
           >
             {LANG_LABEL[code]}
