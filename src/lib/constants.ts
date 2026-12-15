@@ -54,12 +54,9 @@ export function getGallerySpeedTarget(photoCount: number): number {
 /** 速度本身的阻尼：λ=1.5 ≈ 2s 完成 95% 过渡，图片增删时不跳速 */
 export const LAMBDA_SPEED = 1.5;
 
-/** 卡片世界尺寸（3:2 横向） */
+/** 卡片最大尺寸 */
 export const CARD_W = 3.4;
 export const CARD_H = CARD_W / 1.5; // 2.2667
-
-/** 白边宽度占卡片宽度的比例：2.5% ≈ 视觉 6–10px */
-export const CARD_EDGE_RATIO = 0.025;
 
 /** 环绕半径：中下部最宽（9.5–11） */
 export const RING_R_MAX = 11;

@@ -1,26 +1,11 @@
-/**
- * composePhotoTexture.ts
- * ------------------------------------------------------------------
- * 把一张图片预合成成「图片铺满 + 四周一圈细白边」的卡片纹理。
- *
- * 为什么用 Canvas 预合成而不是双层 mesh：
- * - 白边只有 2.5% 宽，双层 mesh 的贴合边在 mipmap 下会出现锯齿/缝；
- * - 预合成后是一次纹理采样，GPU 开销更低，且只在上传时算一次。
- *
- * 注意：这里只负责"画"，不负责 objectURL 的回收 —— 同一个 URL 还被 HUD 缩略图
- * 和可能的 StrictMode 重挂载使用，回收时机由 hooks/useImageUpload 统一管理。
- */
-
 import * as THREE from "three";
-import { CARD_EDGE_RATIO, TEXTURE_DOWNGRADE_COUNT, TEXTURE_HIGH, TEXTURE_LOW } from "./constants";
+import { TEXTURE_DOWNGRADE_COUNT, TEXTURE_HIGH, TEXTURE_LOW } from "./constants";
 
 export type ComposeOptions = {
   /** 画布宽（像素） */
   width: number;
   /** 画布高（像素） */
   height: number;
-  /** 白边占宽度的比例，默认 2.5% */
-  edgeRatio?: number;
   /** 由 renderer.capabilities.getMaxAnisotropy() 传入 */
   anisotropy?: number;
 };
@@ -32,39 +17,31 @@ export function textureSizeFor(cardCount: number) {
 
 export function composePhotoTexture(
   image: HTMLImageElement,
-  { width, height, edgeRatio = CARD_EDGE_RATIO, anisotropy = 4 }: ComposeOptions,
+  { width: maxEdge, anisotropy = 4 }: ComposeOptions,
 ): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-
-  const ctx = canvas.getContext("2d");
-  if (!ctx) {
-    // 极端情况下拿不到 2d context：返回一张纯白纹理，至少不崩
-    const blank = new THREE.CanvasTexture(canvas);
-    blank.colorSpace = THREE.SRGBColorSpace;
-    return blank;
-  }
-
-  // 1) 铺白底
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, width, height);
-
-  // 2) 按 contain 把图片画在内部，四周留出细白边
-  const margin = Math.round(width * edgeRatio);
-  const innerW = width - margin * 2;
-  const innerH = height - margin * 2;
   const iw = image.naturalWidth || image.width;
   const ih = image.naturalHeight || image.height;
+  // 按短边计算两圈等宽像素边框，预留边框后再等比缩放原图。
+  const scale = maxEdge / Math.max(iw, ih);
+  const shortEdge = Math.min(iw, ih) * scale;
+  const yellow = Math.max(1, Math.round(shortEdge * 0.006));
+  const white = Math.max(1, Math.round(shortEdge * 0.009));
+  const margin = yellow + white;
+  const ratio = (maxEdge - 2 * margin) / Math.max(iw, ih);
+  const w = Math.max(1, Math.round(iw * ratio));
+  const h = Math.max(1, Math.round(ih * ratio));
+  const canvas = document.createElement("canvas");
+  canvas.width = w + 2 * margin;
+  canvas.height = h + 2 * margin;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Photo canvas unavailable");
 
-  if (iw > 0 && ih > 0 && innerW > 0 && innerH > 0) {
-    const scale = Math.min(innerW / iw, innerH / ih);
-    const dw = iw * scale;
-    const dh = ih * scale;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh);
-  }
+  ctx.fillStyle = "#f5c542";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(yellow, yellow, w + 2 * white, h + 2 * white);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, margin, margin, w, h);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
