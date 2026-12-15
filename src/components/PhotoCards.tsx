@@ -136,10 +136,12 @@ function Photo({
   anisotropy: number;
 }) {
   const texture = useComposedTexture(url, width, height, anisotropy);
+  const aspect = texture ? texture.image.width / texture.image.height : CARD_W / CARD_H;
+  const displayWidth = Math.min(CARD_W, CARD_H * aspect);
 
   return (
     <mesh>
-      <planeGeometry args={[CARD_W, CARD_H]} />
+      <planeGeometry args={[displayWidth, displayWidth / aspect]} />
       <meshBasicMaterial
         map={texture ?? undefined}
         color={texture ? "#ffffff" : "#e8e2d2"}
@@ -156,7 +158,7 @@ function Photo({
 /* 卡片组                                                              */
 /* ------------------------------------------------------------------ */
 
-type CardAnim = { focus: number; opacity: number; glow: number; applied: number };
+type CardAnim = { focus: number; opacity: number; applied: number };
 
 type Props = { urls: string[]; bus: GestureBus };
 
@@ -182,7 +184,6 @@ export default function PhotoCards({ urls, bus }: Props) {
   const focusedRef = useRef<string | null>(null);
 
   const groups = useRef<Array<THREE.Group | null>>([]);
-  const outlineMats = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
   const anims = useRef<Array<CardAnim>>([]);
 
   /** 环绕 ↔ 画廊的形态混合，0 = 全部在环上，1 = 全部在画廊 */
@@ -213,10 +214,9 @@ export default function PhotoCards({ urls, bus }: Props) {
 
   useEffect(() => {
     anims.current = Array.from({ length: total }, (_, i) =>
-      anims.current[i] ?? { focus: 0, opacity: 1, glow: 0, applied: -1 },
+      anims.current[i] ?? { focus: 0, opacity: 1, applied: -1 },
     );
     groups.current.length = total;
-    outlineMats.current.length = total;
   }, [total]);
 
   // 卡片被移除 / 换图时，若正在聚焦则退出
@@ -413,10 +413,9 @@ export default function PhotoCards({ urls, bus }: Props) {
       if (!g) continue;
 
       const isFocused = focusedRef.current === urls[i];
-      const a = (anims.current[i] ??= { focus: 0, opacity: 1, glow: 0, applied: -1 });
+      const a = (anims.current[i] ??= { focus: 0, opacity: 1, applied: -1 });
 
       a.focus = damp(a.focus, isFocused ? 1 : 0, LAMBDA_CARD, dt);
-      a.glow = damp(a.glow, isFocused ? 1 : 0, LAMBDA_CARD, dt);
 
       // 透明度 = 聚焦压暗 × 画廊边缘羽化
       const feather = lerp(1, buf.feather[i] ?? 1, gb);
@@ -437,14 +436,11 @@ export default function PhotoCards({ urls, bus }: Props) {
       if (Math.abs(a.opacity - a.applied) > 0.002) {
         a.applied = a.opacity;
         g.traverse((obj) => {
-          if (obj.userData?.noDim) return;
           const mat = (obj as THREE.Mesh).material as THREE.Material | undefined;
           if (mat && "opacity" in mat) mat.opacity = a.opacity;
         });
       }
 
-      const edge = outlineMats.current[i];
-      if (edge) edge.opacity = a.glow * 0.9;
     }
   });
 
@@ -459,27 +455,6 @@ export default function PhotoCards({ urls, bus }: Props) {
             groups.current[i] = el;
           }}
         >
-          {/* 聚焦时的暖金描边：略大的平面藏在照片后面，只露出边缘 */}
-          <mesh
-            position={[0, 0, -0.02]}
-            userData={{ noDim: true }}
-            ref={(m) => {
-              const mesh = m as THREE.Mesh | null;
-              outlineMats.current[i] = mesh
-                ? (mesh.material as THREE.MeshBasicMaterial)
-                : null;
-            }}
-          >
-            <planeGeometry args={[CARD_W * 1.035, CARD_H * 1.05]} />
-            <meshBasicMaterial
-              color="#F5C542"
-              transparent
-              opacity={0}
-              depthWrite={false}
-              toneMapped={false}
-            />
-          </mesh>
-
           <Photo
             url={url}
             width={texSize.width}

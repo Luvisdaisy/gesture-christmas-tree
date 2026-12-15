@@ -438,13 +438,13 @@ export default function GestureOverlay({
               {cards.map((c) => (
                 <div
                   key={c.id}
-                  className="group relative h-10 w-10 overflow-hidden rounded-[6px] border border-white/15 bg-white/5"
+                  className="group relative grid h-10 w-10 shrink-0 place-items-center"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={c.url}
                     alt={c.name}
-                    className="h-full w-full object-cover opacity-90 transition group-hover:opacity-100"
+                    className="max-h-10 max-w-10 border border-[#f5c542] bg-white p-px"
                   />
                   <button
                     type="button"
