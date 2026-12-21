@@ -499,7 +499,7 @@ html:lang(zh) .boot-inner p {
   .poster-preview { grid-area: 1 / 1 / 5 / 2; width: max(120px, (100dvh - 60px) * 9 / 16); }
 }
 
-/* 竖屏短片 */
+/* 视频短片 */
 .photo-tray.is-empty .video-trigger {
   background: #121914ed;
   color: var(--champagne);
@@ -510,8 +510,8 @@ html:lang(zh) .boot-inner p {
 .tray-actions { white-space: nowrap; }
 .movie-options {
   display: grid;
-  gap: 18px;
-  padding: 16px 22px 24px;
+  gap: 12px;
+  padding: 14px 20px 20px;
 }
 
 .movie-track {
@@ -578,6 +578,15 @@ html:lang(zh) .boot-inner p {
   width: clamp(130px, (100dvh - 230px) * 9 / 16, 100%);
 }
 
+.movie-dialog[data-wide="true"] {
+  width: min(820px, calc(100vw - 24px));
+}
+
+.movie-dialog[data-wide="true"] .movie-frame {
+  width: clamp(200px, (100dvh - 230px) * 16 / 9, 100%);
+  aspect-ratio: 16 / 9;
+}
+
 .movie-frame :is(canvas,video) { width: 100%; height: 100%; }
 .movie-count {
   position: absolute;
@@ -620,6 +629,25 @@ html:lang(zh) .boot-inner p {
 }
 
 @media (max-height: 510px) and (orientation: landscape) {
-  .movie-dialog:has(.movie-options) { width: min(420px, calc(100vw - 24px)); }
+  .movie-dialog:has(.movie-options fieldset) { width: min(760px, calc(100vw - 24px)); }
+  .movie-options:has(fieldset) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    align-items: center;
+  }
+  .movie-options header, .movie-options [role="alert"] { grid-column: 1 / -1; }
+  .movie-options fieldset { grid-row: 2 / 5; }
+  .movie-options .movie-mode { grid-column: 2; }
+  .movie-options:has(fieldset) p { font-size: 12px; line-height: 1.45; }
+  .movie-options:has(fieldset) .poster-actions { grid-area: 5 / 2; }
   .movie-frame { width: max(120px, (100dvh - 60px) * 9 / 16); }
+  .movie-dialog[data-wide="true"] .movie-frame {
+    width: min(calc(100vw - 300px), (100dvh - 60px) * 16 / 9, 540px);
+  }
+}
+
+@media (max-height: 630px) {
+  .movie-options { gap: 8px; padding-block: 8px 12px; }
+  .movie-options legend { margin-bottom: 4px; }
+  .movie-track > button:first-child, .movie-mode button { padding-block: 6px; }
 }

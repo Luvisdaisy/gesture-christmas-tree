@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
 import { createGestureBus, type GestureBus } from "./useHandGestures";
-import { cueAt, DURATION, VIDEO_WIDTH, VIDEO_HEIGHT, type Track, type VideoPerformance } from "@/lib/beatmap";
-import { drawFrame, videoTitles } from "@/lib/videoFrame";
+import { cueAt, DURATION, type Track, type VideoPerformance } from "@/lib/beatmap";
+import { drawFrame, videoTitles, type VideoSize } from "@/lib/videoFrame";
 import type { MessageDescriptor } from "@/i18n/messages";
 
 export type RecorderProps = {
@@ -44,7 +44,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
     setPhase("setup");
   }
 
-  async function start(track: Track, hands: boolean, greeting: string) {
+  async function start(track: Track, hands: boolean, greeting: string, size: VideoSize) {
     const output = canvas.current;
     const renderer = rendererRef.current;
     if (!mimeType || !renderer || !output || cancel.current) return;
@@ -97,11 +97,11 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
       });
       ownsCamera = hands && bus.status !== "running" && bus.status !== "loading";
       const [buffer, titles] = await Promise.all([
-        music, videoTitles(greeting, nickname), context.resume(),
+        music, videoTitles(greeting, nickname, size), context.resume(),
         ownsCamera ? bus.start() : undefined,
       ]);
       if (signal.aborted) return;
-      const show: VideoPerformance = { bus: hands ? bus : createGestureBus() };
+      const show: VideoPerformance = { bus: hands ? bus : createGestureBus(), size };
       if (!hands) {
         show.bus.sceneRotationY = bus.sceneRotationY;
         show.bus.scatterT = 0;
@@ -127,7 +127,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
         const capture = output.captureStream(30);
         stream = capture;
         capture.addTrack(destination.stream.getAudioTracks()[0]);
-        const writer = new MediaRecorder(capture, { mimeType, videoBitsPerSecond: 5_000_000 });
+        const writer = new MediaRecorder(capture, { mimeType, videoBitsPerSecond: size.bitrate });
         recorder = writer;
         const chunks: Blob[] = [];
         writer.ondataavailable = ({ data }) => {
@@ -167,7 +167,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
             animation = requestAnimationFrame(frame);
             return;
           }
-          if (scene.width !== VIDEO_WIDTH || scene.height !== VIDEO_HEIGHT ||
+          if (scene.width !== size.width || scene.height !== size.height ||
               (hands && (!camera || camera.readyState < 2 || !camera.videoWidth || camera.ended))) {
             if (countdownAt !== undefined || now - readyAt > 5000) return fail();
             animation = requestAnimationFrame(frame);
@@ -186,7 +186,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
             show.spin = cue.spin;
           }
           if (now - lastDraw >= 30) {
-            drawFrame(ctx, scene, titles, camera);
+            drawFrame(ctx, scene, titles, camera, size);
             lastDraw = now;
           }
           const tick = Math.floor(elapsed * 10) / 10;

@@ -31,7 +31,7 @@ import {
   spinTargetFor,
 } from "@/lib/gestureStateMachine";
 import { LAMBDA_SPEED, LAMBDA_SPIN, getSpinTarget } from "@/lib/constants";
-import { VIDEO_HEIGHT, VIDEO_WIDTH, type VideoPerformance } from "@/lib/beatmap";
+import type { VideoPerformance } from "@/lib/beatmap";
 import { TREE } from "@/lib/treeGeometry";
 
 /** 三档画质：单向降级，不自动升回 */
@@ -339,8 +339,8 @@ function Scene() {
       onDrop={onDrop}
     >
       <Canvas
-        style={filming ? { width: VIDEO_WIDTH, height: VIDEO_HEIGHT, opacity: 0 } : undefined}
-        dpr={filming || mobile ? 1 : [1, step.dpr]}
+        style={show ? { width: show.size.viewWidth, height: show.size.viewHeight, opacity: 0 } : undefined}
+        dpr={show?.size.dpr ?? (mobile ? 1 : [1, step.dpr])}
         gl={{
           antialias: false,
           alpha: false,

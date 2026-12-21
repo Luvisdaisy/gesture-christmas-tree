@@ -1,11 +1,11 @@
 import type { GestureBus } from "@/hooks/useHandGestures";
+import type { VideoSize } from "./videoFrame";
 
 export const DURATION = 10;
-export const VIDEO_WIDTH = 720;
-export const VIDEO_HEIGHT = 1280;
 
 export type VideoPerformance = {
   bus: GestureBus;
+  size: VideoSize;
   spin?: number;
 };
 

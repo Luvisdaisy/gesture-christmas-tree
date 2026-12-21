@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useVideoRecorder, type RecorderProps } from "@/hooks/useVideoRecorder";
 import { useI18n } from "@/i18n/useI18n";
-import { TRACKS, cueAt, DURATION, VIDEO_HEIGHT, VIDEO_WIDTH } from "@/lib/beatmap";
+import { TRACKS, cueAt, DURATION } from "@/lib/beatmap";
+import { videoSize } from "@/lib/videoFrame";
 
 export default function VideoDialog(props: RecorderProps & { onClose: () => void }) {
   const { t } = useI18n();
@@ -10,6 +11,9 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
   const [track, setTrack] = useState(TRACKS[0]);
   const [playing, setPlaying] = useState("");
   const [hands, setHands] = useState(false);
+  const [landscape, setLandscape] = useState(false);
+  const [fullHD, setFullHD] = useState(false);
+  const size = videoSize(fullHD, landscape);
   const [shareFailed, setShareFailed] = useState(false);
   const [sharing, setSharing] = useState(false);
   const { supported, canvas, phase, seconds, preview, error, reset, start } = useVideoRecorder(props);
@@ -46,6 +50,7 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
     <dialog
       ref={dialog}
       className="poster-dialog movie-dialog"
+      data-wide={landscape && (live || !!preview)}
       aria-labelledby="movie-title"
       onCancel={props.onClose}
       onPointerDown={(e) => e.stopPropagation()}
@@ -61,7 +66,7 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
         </header>
         <audio ref={player} preload="none" onEnded={() => setPlaying("")} />
         <div className={live || preview ? "poster-preview movie-frame" : "hidden"}>
-          <canvas ref={canvas} width={VIDEO_WIDTH} height={VIDEO_HEIGHT} hidden={!live} />
+          <canvas ref={canvas} width={size.width} height={size.height} hidden={!live} />
           {preview && <video playsInline controls src={preview.url} aria-label={t("video.preview")} />}
           {phase === "countdown" && <strong className="movie-count">{Math.ceil(-seconds)}</strong>}
         </div>
@@ -105,6 +110,25 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
                 </div>
               ))}
             </fieldset>
+            <div className="movie-mode movie-orientation" role="group" aria-label={t("video.orientation")}>
+              <button aria-pressed={!landscape} onClick={() => setLandscape(false)}>
+                {t("video.portrait")} · 9:16
+              </button>
+              <button aria-pressed={landscape} onClick={() => setLandscape(true)}>
+                {t("video.landscape")} · 16:9
+              </button>
+            </div>
+            <div className="movie-mode movie-quality" role="group" aria-label={t("video.quality")}>
+              {[false, true].map((high) => {
+                const option = videoSize(high, landscape);
+                return (
+                  <button key={option.width} aria-pressed={fullHD === high} onClick={() => setFullHD(high)}>
+                    {t(high ? "video.fullHD" : "video.hd")}
+                    <small className="block text-xs tabular-nums">{option.width} × {option.height}</small>
+                  </button>
+                );
+              })}
+            </div>
             <div className="movie-mode">
               <button aria-pressed={!hands} onClick={() => { setHands(false); reset(); }}>{t("video.auto")}</button>
               <button aria-pressed={hands} onClick={() => { setHands(true); reset(); }}>{t("video.hands")}</button>
@@ -119,7 +143,7 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
               <button disabled={!supported} onClick={() => {
                 player.current?.pause();
                 setPlaying("");
-                void start(track, hands, t("brand.script"));
+                void start(track, hands, t("brand.script"), size);
               }}>{t("video.start")}</button>
             </div>
           </>
