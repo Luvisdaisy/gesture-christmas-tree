@@ -26,6 +26,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { TAU, clamp, damp, lerp } from "@/lib/gestureMath";
 import {
+  MAX_CARDS,
   CARD_H,
   CARD_W,
   CARD_Y_MAX,
@@ -54,7 +55,6 @@ import type { GestureBus } from "@/hooks/useHandGestures";
 /** 浮动：幅度 0.15 / 周期 3s */
 const FLOAT_AMP = 0.15;
 const FLOAT_PERIOD = 3;
-const MAX_CARDS = 64;
 
 type CardLayout = { baseAngle: number; y: number; radius: number };
 

@@ -6,7 +6,7 @@
    原来是 next/font/local 在构建期生成 @font-face；Astro 里直接写死，文件放
    public/fonts/ 用固定路径 —— 少一层构建魔法，CDN 上也更好命中缓存。
    - Brand Script：Lugrasimo，只覆盖拉丁字母，首屏可见 → 在 index.astro 里预加载
-   - Brand Nick：ZCOOL KuaiLe，单文件 851KB，**不预加载**，只有真渲染昵称才取 */
+   - Brand Nick：ZCOOL KuaiLe，单文件 851KB，**不预加载**，显示昵称或生成海报时才取 */
 @font-face {
   font-family: "Brand Script";
   src: url("/fonts/Lugrasimo-Regular.woff2") format("woff2");
@@ -396,4 +396,105 @@ html:lang(zh) .boot-inner p {
   .pose-feedback { animation: none; transform: translateX(-50%); }
   .photo-upload { transition: none; }
   .photo-upload:hover { transform: none; }
+}
+
+.photo-upload.poster-trigger {
+  background: linear-gradient(120deg, var(--ivory), var(--champagne) 70%, #dbb36c);
+  color: #281c09;
+  font-weight: 600;
+}
+
+.photo-upload:disabled {
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.photo-tray:not(.is-empty) .photo-upload {
+  padding-inline: clamp(10px, 3vw, 18px);
+  white-space: nowrap;
+}
+
+.poster-dialog {
+  padding: 0;
+  width: min(420px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  border: 1px solid rgb(245 214 151 / 24%);
+  border-radius: 22px;
+  background: linear-gradient(145deg, #19211f, #0b1011 75%);
+  color: var(--ivory);
+  cursor: default;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.poster-dialog::backdrop {
+  background: #00090bc9;
+  backdrop-filter: blur(6px);
+}
+
+.poster-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 20px 20px;
+}
+
+.poster-preview {
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: clamp(130px, (100dvh - 272px) * 9 / 16, 100%);
+  aspect-ratio: 9 / 16;
+  background: var(--night);
+  box-shadow: 0 8px 24px #0006;
+  border-radius: 6px;
+  overflow: hidden;
+  user-select: auto;
+}
+
+.poster-actions {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.poster-actions > * {
+  flex: 1;
+  text-align: center;
+  line-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--champagne);
+}
+
+.poster-actions > :last-child {
+  background: var(--champagne);
+  color: #281c09;
+}
+
+.poster-actions :is([aria-disabled="true"], :disabled) {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+@media (max-width: 380px), (max-height: 510px) and (orientation: landscape) {
+  .photo-tray:not(.is-empty) .photo-upload {
+    font-size: 12px;
+    letter-spacing: 0;
+    gap: 4px;
+    padding-inline: 9px;
+  }
+  .poster-trigger svg { display: none; }
+  .poster-panel { padding-inline: 12px; }
+}
+
+@media (max-height: 510px) and (orientation: landscape) {
+  .photo-tray:not(.is-empty) { max-width: max(45vw, 280px); }
+  .poster-dialog { width: min(640px, calc(100vw - 24px)); }
+  .poster-panel { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .poster-preview { grid-area: 1 / 1 / 5 / 2; width: max(120px, (100dvh - 60px) * 9 / 16); }
 }

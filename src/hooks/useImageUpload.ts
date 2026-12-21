@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { preparePhoto, type PreparedPhoto } from "@/lib/composePhotoTexture";
-import { TEXTURE_HIGH, TEXTURE_LOW } from "@/lib/constants";
+import { MAX_CARDS, TEXTURE_HIGH, TEXTURE_LOW } from "@/lib/constants";
 
 export type CardItem = {
   id: string;
@@ -14,11 +14,13 @@ type Job = {
   size: number;
 };
 
-const MAX_CARDS = 12;
 const MAX_DECODES = 2;
 
 export function useImageUpload(lowResolution: boolean) {
   const [cards, setCards] = useState<CardItem[]>([]);
+  const [invalid, setInvalid] = useState(false);
+  // 重选时保留上次已解码的照片，直至至少一张新照片可用。
+  const fallback = useRef<CardItem[]>([]);
   const cardsRef = useRef<CardItem[]>([]);
   const queue = useRef<Job[]>([]);
   const active = useRef(0);
@@ -46,10 +48,19 @@ export function useImageUpload(lowResolution: boolean) {
           .then((photo) => {
             const current = cardsRef.current;
             if (!current.some((card) => card.id === id)) return;
+            fallback.current = [];
             commit(current.map((card) => (card.id === id ? { ...card, photo } : card)));
           })
           .catch(() => {
-            if (cardsRef.current.some((card) => card.id === id)) removeCard(id);
+            const current = cardsRef.current;
+            if (!current.some((card) => card.id === id)) return;
+            setInvalid(true);
+            if (current.length === 1 && fallback.current.length) {
+              commit(fallback.current);
+              fallback.current = [];
+            } else {
+              removeCard(id);
+            }
           })
           .finally(() => {
             active.current--;
@@ -61,13 +72,19 @@ export function useImageUpload(lowResolution: boolean) {
   );
 
   const addFiles = useCallback(
-    (files: FileList | File[]) => {
-      const current = cardsRef.current;
-      const accepted = Array.from(files)
-        .filter((file) => file.type.startsWith("image/") && file.size <= 20 * 1024 * 1024)
-        .slice(0, MAX_CARDS - current.length);
+    (files: FileList | File[], replace = false) => {
+      const current = replace ? [] : cardsRef.current;
+      const valid = Array.from(files).filter(
+        (file) => file.type.startsWith("image/") && file.size <= 20 * 1024 * 1024,
+      );
+      setInvalid(valid.length !== files.length);
+      const accepted = valid.slice(0, MAX_CARDS - current.length);
       if (!accepted.length) return 0;
 
+      if (replace) {
+        if (!fallback.current.length) fallback.current = cardsRef.current.filter((c) => c.photo);
+        queue.current = [];
+      }
       // 每批只确定一次尺寸，后续增删照片或场景降档不重建已有纹理。
       const size =
         lowResolution || current.length + accepted.length === MAX_CARDS
@@ -87,6 +104,8 @@ export function useImageUpload(lowResolution: boolean) {
 
   const clear = useCallback(() => {
     queue.current = [];
+    fallback.current = [];
+    setInvalid(false);
     commit([]);
   }, [commit]);
 
@@ -98,5 +117,5 @@ export function useImageUpload(lowResolution: boolean) {
     [],
   );
 
-  return { cards, addFiles, removeCard, clear };
+  return { cards, invalid, addFiles, removeCard, clear };
 }

@@ -8,6 +8,12 @@
 - **握拳**：照片落到正对镜头的水平画廊自动轮播，粒子散成星云；
 - **只伸食指**：聚焦离镜头最近的那张照片，张掌或握拳退出。
 
+## 分享海报
+
+选择 1 到 10 张照片（每张最多 20 MB），点「生成海报」预览。可修改昵称或重选照片，改动同步到树上。下载的 PNG 为 1080 × 1920，支持文件分享的浏览器还会显示「系统分享」。
+
+照片和海报仅在本机处理。二维码只编码当前站点首页，扫码后可制作自己的树。实际分享前请在对方可访问的站点生成海报，本地预览地址只适合测试。
+
 ## 快速开始
 
 ```bash
@@ -35,6 +41,7 @@ src/
     PhotoCards.tsx          # 照片卡片：环绕 ↔ 画廊、billboard、聚焦、边缘羽化
     HandTracker.tsx         # 无 UI 挂载点：把手势引擎接到 bus
     GestureOverlay.tsx      # 引导浮层、上传、摄像头预览、极简 HUD
+    PosterDialog.tsx        # 海报预览、重选、下载与系统分享
     BrandMark.tsx           # 左上角品牌区（花字 + 可编辑昵称）
     LanguageSwitch.tsx      # 中 / EN 分段切换器（工具栏与指引卡各一处）
   i18n/
@@ -52,6 +59,7 @@ src/
     gestureAssets.ts        # WASM / 模型地址、按需下载与进度
     handInference.ts        # Worker 通信、超时和主线程回退
     hand.worker.ts          # MediaPipe 视频帧推理，优先 GPU
+    poster.ts               # 干净树底图缓存、照片排版、字体与二维码合成
     composePhotoTexture.ts  # 一次解码生成相框画布和 96px 缩略图
 public/
   wasm/1.3.0/               # MediaPipe Vision WASM（同源自托管）
@@ -74,7 +82,7 @@ docs/
 
 - `zh` 是基准表，键名写成 `域.用途`（如 `hud.upload`、`hand.error.timeout`）；
 - `en` 的类型是 `Record<MessageKey, string>`，**漏一条就编译报错**；
-- 需要插值用 `{name}`：`t("hud.selectedCount", { count: cards.length })`；
+- 需要插值用 `{name}`：`t("hud.selectedCount", { count: cards.length, max: MAX_CARDS })`；
 - 组件里用 `const { t } = useI18n()`，运行时状态（如手势引擎的报错）只把
   「键 + 参数」写进 bus，HUD 渲染时才翻译 —— 所以切语言时已经弹出来的
   提示也会跟着变。

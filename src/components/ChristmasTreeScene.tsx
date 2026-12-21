@@ -263,8 +263,9 @@ function Scene() {
   const [quality, setQuality] = useState(pinned ?? (mobile ? 2 : 0));
 
   const step = QUALITY_STEPS[quality] ?? QUALITY_STEPS[0];
-  const { cards, addFiles, removeCard, clear } = useImageUpload(mobile || quality === 2);
+  const { cards, invalid, addFiles, removeCard, clear } = useImageUpload(mobile || quality === 2);
 
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const bloomRef = useRef<BloomEffect | null>(null);
 
   /* ---------------- 手势资源：不预热 ----------------
@@ -337,6 +338,7 @@ function Scene() {
         }}
         camera={{ position: [0, 4, 20], fov: 50, near: 0.1, far: 120 }}
         onCreated={({ gl }) => {
+          rendererRef.current = gl;
           gl.setClearColor("#04070a", 1);
           // 连续两帧之后再撤加载屏：确保画面上真的有东西了
           requestAnimationFrame(() =>
@@ -390,6 +392,8 @@ function Scene() {
       <HandTracker bus={bus} />
 
       <GestureOverlay
+        rendererRef={rendererRef}
+        invalid={invalid}
         reduced={reduced}
         bus={bus}
         cards={cards}

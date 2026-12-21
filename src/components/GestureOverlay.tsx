@@ -20,6 +20,9 @@ import { useI18n } from "@/i18n/useI18n";
 import { sameMessage, type MessageDescriptor, type MessageKey } from "@/i18n/messages";
 import BrandMark, { NICK_MAX } from "./BrandMark";
 import LanguageSwitch from "./LanguageSwitch";
+import type { WebGLRenderer } from "three";
+import { MAX_CARDS } from "@/lib/constants";
+import PosterDialog from "./PosterDialog";
 import type { CardItem } from "@/hooks/useImageUpload";
 
 const GUIDE_KEY = "xmas-gesture-guide-v1";
@@ -61,10 +64,12 @@ const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 type Props = {
+  invalid: boolean;
+  rendererRef: React.RefObject<WebGLRenderer | null>;
   reduced: boolean;
   bus: GestureBus;
   cards: CardItem[];
-  onFiles: (files: FileList | File[]) => void;
+  onFiles: (files: FileList | File[], replace?: boolean) => number;
   onRemoveCard: (id: string) => void;
   onClearCards: () => void;
 };
@@ -97,6 +102,8 @@ const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
 ];
 
 export default function GestureOverlay({
+  rendererRef,
+  invalid,
   reduced,
   bus,
   cards,
@@ -105,6 +112,7 @@ export default function GestureOverlay({
   onClearCards,
 }: Props) {
   const { t } = useI18n();
+  const [showPoster, setShowPoster] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCam, setShowCam] = useState(false);
   const [status, setStatus] = useState<HandStatus>(bus.status);
@@ -122,7 +130,7 @@ export default function GestureOverlay({
   const camBox = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  /* ---------------- 昵称：只有「指引」卡里一个入口 ----------------
+  /* ---------------- 昵称：指引、品牌区和海报共享 ----------------
      正常路径已在 useState 初始化时读到；这里只兜底 SSR / 极端情况 */
   useEffect(() => {
     if (nickname !== null) return;
@@ -142,7 +150,7 @@ export default function GestureOverlay({
   /* ---------------- 指引卡：首次进入自动弹一次 ---------------- */
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (showSettings) return;
+    if (showSettings || showPoster) return;
     try {
       if (localStorage.getItem(GUIDE_KEY)) return;
     } catch {
@@ -151,7 +159,7 @@ export default function GestureOverlay({
     }
     const timer = window.setTimeout(() => setShowSettings(true), reduced ? 900 : 3300);
     return () => window.clearTimeout(timer);
-  }, [showSettings, reduced]);
+  }, [showSettings, showPoster, reduced]);
 
   /* 打开指引卡时，把昵称输入框同步成当前值 */
   useEffect(() => {
@@ -442,6 +450,9 @@ export default function GestureOverlay({
           className={`photo-tray pointer-events-auto absolute flex flex-col gap-3 ${cards.length ? "" : "is-empty"}`}
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {invalid && !showPoster && (
+            <p role="status" className="text-center text-xs text-[#fff3d8]">{t("poster.invalid")}</p>
+          )}
           {cards.length > 0 && (
             <div className="photo-strip flex items-center gap-1.5">
               {cards.map((c) => (
@@ -473,21 +484,27 @@ export default function GestureOverlay({
               type="button"
               onClick={pickFiles}
               className="photo-upload"
+              disabled={cards.length >= MAX_CARDS}
             >
-              <PlusIcon />
+              {cards.length < MAX_CARDS && <PlusIcon />}
               {cards.length
-                ? t("hud.selectedCount", { count: cards.length })
+                ? t("hud.selectedCount", { count: cards.length, max: MAX_CARDS })
                 : t("hud.upload")}
             </button>
 
             {cards.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearCards}
-                className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white"
-              >
-                {t("hud.clear")}
-              </button>
+              <>
+                <button type="button" className="photo-upload poster-trigger" onClick={() => setShowPoster(true)}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="4" y="2" width="16" height="20" rx="2" />
+                    <path d="M4 17l5-5 4 4 3-3 4 4M15 6v4M13 8h4" />
+                  </svg>
+                  {t("poster.open")}
+                </button>
+                <button type="button" onClick={onClearCards} className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white">
+                  {t("hud.clear")}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -551,6 +568,18 @@ export default function GestureOverlay({
           </div>
         )}
       </div>
+
+      {showPoster && (
+        <PosterDialog
+          rendererRef={rendererRef}
+          invalid={invalid}
+          cards={cards}
+          nickname={nickname ?? ""}
+          onNickname={saveNickname}
+          onFiles={onFiles}
+          onClose={() => setShowPoster(false)}
+        />
+      )}
 
       {/* ---------------- 指引卡：玩法 + 昵称（首次进入自动弹一次）
           关闭方式：点外部 / 电脑端 Esc / 保存后自动关 / 底部按钮 ---------------- */}

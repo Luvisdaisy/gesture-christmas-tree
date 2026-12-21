@@ -11,16 +11,18 @@
 /* 画廊：反过来，图片越多 → 滚动越快（长条画廊要有"流动感"）           */
 /* ------------------------------------------------------------------ */
 
+export const MAX_CARDS = 10;
+
 /** 自转速度（rad/s） */
 export const SPIN_SPEED = {
   EMPTY: 0.2, // 0 张：0.2 rad/s，约 31s/圈
   FAST: 0.7, // 1 张：约 9s/圈
-  SLOW: 0.12, // 12 张：约 52s/圈
-  MAX_COUNT: 12,
+  SLOW: 0.12, // 10 张：约 52s/圈
+  MAX_COUNT: MAX_CARDS,
 } as const;
 
 /**
- * 自转目标速度：0 张走固定值，1~12 张线性插值。
+ * 自转目标速度：0 张走固定值，1~10 张线性插值。
  * 纯函数、O(1)，可以每帧调用。
  */
 export function getSpinTarget(photoCount: number): number {
@@ -33,14 +35,14 @@ export function getSpinTarget(photoCount: number): number {
 /** 画廊滚动速度（单位/秒）：图片越多越快 */
 export const GALLERY_SPEED = {
   SLOW: 1.6, // 2 张：起步速度（原 1.2，整体调快；2 张时约 2.7s/张）
-  FAST: 3.2, // 12 张：最快（约 1.3s/张）
+  FAST: 3.2, // 10 张：最快（约 1.3s/张）
   MIN_COUNT: 2, // 低于 2 张不滚动
-  MAX_COUNT: 12,
+  MAX_COUNT: MAX_CARDS,
 } as const;
 
 /**
  * 画廊滚动目标速度：< 2 张恒为 0（单张固定居中，避免"从右侧消失再从左侧出现"）。
- * 2~12 张之间从 SLOW 线性加速到 FAST —— 张数越多，滚动越快。
+ * 2~10 张之间从 SLOW 线性加速到 FAST —— 张数越多，滚动越快。
  */
 export function getGallerySpeedTarget(photoCount: number): number {
   if (photoCount < GALLERY_SPEED.MIN_COUNT) return 0;
