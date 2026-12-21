@@ -185,12 +185,12 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
     groups.current.length = total;
   }, [ids, total]);
 
-  // 卡片被移除 / 换图时，若正在聚焦则退出
-  useEffect(() => {
+  // 换图或切换演出总线后，按当前卡片同步聚焦状态，避免旧总线一直停在 FOCUSED。
+  useLayoutEffect(() => {
     if (focusedRef.current && !ids.includes(focusedRef.current)) {
       focusedRef.current = null;
-      bus.focusActive = false;
     }
+    bus.focusActive = !!focusedRef.current;
   }, [ids, bus]);
 
   const enterFocus = useCallback(

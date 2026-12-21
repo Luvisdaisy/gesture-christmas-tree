@@ -13,7 +13,7 @@
  * 注意：这里读 bus 用的是低频轮询，绝不在渲染循环里 setState。
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { GestureBus, HandStatus } from "@/hooks/useHandGestures";
 import type { FingerName, HandPose } from "@/lib/fingerPose";
 import { useI18n } from "@/i18n/useI18n";
@@ -24,7 +24,9 @@ import type { WebGLRenderer } from "three";
 import { MAX_CARDS } from "@/lib/constants";
 import PosterDialog from "./PosterDialog";
 import type { CardItem } from "@/hooks/useImageUpload";
+import type { VideoPerformance } from "@/lib/beatmap";
 
+const VideoDialog = lazy(() => import("./VideoDialog"));
 const GUIDE_KEY = "xmas-gesture-guide-v1";
 const NICK_KEY = "xmas-nickname";
 
@@ -64,6 +66,7 @@ const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 type Props = {
+  onPerformance: (show: VideoPerformance | null) => void;
   invalid: boolean;
   rendererRef: React.RefObject<WebGLRenderer | null>;
   reduced: boolean;
@@ -102,6 +105,7 @@ const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
 ];
 
 export default function GestureOverlay({
+  onPerformance,
   rendererRef,
   invalid,
   reduced,
@@ -112,6 +116,7 @@ export default function GestureOverlay({
   onClearCards,
 }: Props) {
   const { t } = useI18n();
+  const [showVideo, setShowVideo] = useState(false);
   const [showPoster, setShowPoster] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCam, setShowCam] = useState(false);
@@ -150,7 +155,7 @@ export default function GestureOverlay({
   /* ---------------- 指引卡：首次进入自动弹一次 ---------------- */
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (showSettings || showPoster) return;
+    if (showSettings || showPoster || showVideo) return;
     try {
       if (localStorage.getItem(GUIDE_KEY)) return;
     } catch {
@@ -159,7 +164,7 @@ export default function GestureOverlay({
     }
     const timer = window.setTimeout(() => setShowSettings(true), reduced ? 900 : 3300);
     return () => window.clearTimeout(timer);
-  }, [showSettings, showPoster, reduced]);
+  }, [showSettings, showPoster, showVideo, reduced]);
 
   /* 打开指引卡时，把昵称输入框同步成当前值 */
   useEffect(() => {
@@ -479,7 +484,7 @@ export default function GestureOverlay({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="tray-actions flex items-center gap-2">
             <button
               type="button"
               onClick={pickFiles}
@@ -493,18 +498,25 @@ export default function GestureOverlay({
             </button>
 
             {cards.length > 0 && (
-              <>
-                <button type="button" className="photo-upload poster-trigger" onClick={() => setShowPoster(true)}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="4" y="2" width="16" height="20" rx="2" />
-                    <path d="M4 17l5-5 4 4 3-3 4 4M15 6v4M13 8h4" />
-                  </svg>
-                  {t("poster.open")}
-                </button>
-                <button type="button" onClick={onClearCards} className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white">
-                  {t("hud.clear")}
-                </button>
-              </>
+              <button type="button" className="photo-upload poster-trigger" onClick={() => setShowPoster(true)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="4" y="2" width="16" height="20" rx="2" />
+                  <path d="M4 17l5-5 4 4 3-3 4 4M15 6v4M13 8h4" />
+                </svg>
+                {t("poster.open")}
+              </button>
+            )}
+            <button type="button" className="photo-upload video-trigger" onClick={() => setShowVideo(true)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="14" height="14" rx="3" />
+                <path d="m16 10 6-4v12l-6-4z" />
+              </svg>
+              {t("video.open")}
+            </button>
+            {cards.length > 0 && (
+              <button type="button" onClick={onClearCards} className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white">
+                {t("hud.clear")}
+              </button>
             )}
           </div>
         </div>
@@ -568,6 +580,18 @@ export default function GestureOverlay({
           </div>
         )}
       </div>
+
+      {showVideo && (
+        <Suspense fallback={null}>
+          <VideoDialog
+            bus={bus}
+            rendererRef={rendererRef}
+            nickname={nickname?.trim() ?? ""}
+            onPerformance={onPerformance}
+            onClose={() => setShowVideo(false)}
+          />
+        </Suspense>
+      )}
 
       {showPoster && (
         <PosterDialog

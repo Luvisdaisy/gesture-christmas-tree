@@ -31,6 +31,7 @@ import {
   spinTargetFor,
 } from "@/lib/gestureStateMachine";
 import { LAMBDA_SPEED, LAMBDA_SPIN, getSpinTarget } from "@/lib/constants";
+import { VIDEO_HEIGHT, VIDEO_WIDTH, type VideoPerformance } from "@/lib/beatmap";
 import { TREE } from "@/lib/treeGeometry";
 
 /** 三档画质：单向降级，不自动升回 */
@@ -67,17 +68,17 @@ function dismissBootScreen() {
 /* ------------------------------------------------------------------ */
 /* 相机：看向树身中部（竖屏自动后退，保证整棵树有留白）                 */
 /* ------------------------------------------------------------------ */
-function CameraRig() {
+function CameraRig({ filming }: { filming: boolean }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
 
   useEffect(() => {
     const aspect = size.width / Math.max(1, size.height);
-    const z = aspect < 1 ? 20 * (1 + (1 - aspect) * 0.55) : 20;
+    const z = !filming && aspect < 1 ? 20 * (1 + (1 - aspect) * 0.55) : 20;
     camera.position.set(0, 4, z);
     camera.lookAt(0, TREE.CENTER_Y, 0);
     camera.updateProjectionMatrix();
-  }, [camera, size]);
+  }, [camera, size, filming]);
 
   return null;
 }
@@ -88,12 +89,14 @@ function CameraRig() {
 /* ------------------------------------------------------------------ */
 function SceneMotion({
   bus,
+  show,
   bloomRef,
   baseBloom,
   photoCount,
   reduced,
 }: {
   bus: GestureBus;
+  show: VideoPerformance | null;
   bloomRef: React.RefObject<BloomEffect | null>;
   baseBloom: number;
   photoCount: number;
@@ -126,7 +129,7 @@ function SceneMotion({
     bus.gestureState = state;
 
     /* ---------------- 基线自转：目标速度由状态决定，λ≈3 阻尼约 1s ---- */
-    const targetSpin = reduced ? 0 : spinTargetFor(state, spinSpeedRef.current);
+    const targetSpin = reduced ? 0 : spinTargetFor(state, show?.spin ?? spinSpeedRef.current);
     bus.rotationVelocity = damp(bus.rotationVelocity, targetSpin, LAMBDA_SPIN, dt);
     bus.sceneRotationY += bus.rotationVelocity * dt;
 
@@ -134,13 +137,16 @@ function SceneMotion({
     // 聚焦时 scatterTargetFor 返回 null → 保持进入聚焦那一刻的散开程度
     const scatterTarget = scatterTargetFor(state, pose === "FIST");
     if (scatterTarget !== null) {
+      // 竖屏编码时保留更多星尘在镜头内，避免无照片时散开后长时间近乎黑屏。
+      const target = show ? scatterTarget * 0.46 : scatterTarget;
       bus.scatterT = reduced
-        ? scatterTarget
-        : damp(bus.scatterT, scatterTarget, SCATTER_LAMBDA, dt);
+        ? target
+        : damp(bus.scatterT, target, SCATTER_LAMBDA, dt);
     }
 
     /* ---------------- 环境降噪：聚焦时把树压暗 ---------------------- */
-    bus.uDim = damp(bus.uDim, bus.focusActive ? DIM_FOCUSED : 1, 6, dt);
+    const brightness = show ? 1 + bus.scatterT : 1;
+    bus.uDim = damp(bus.uDim, bus.focusActive ? DIM_FOCUSED : brightness, 6, dt);
 
     /* ---------------- Bloom 跟随散开增亮，聚焦时降 30% -------------- */
     const bloom = bloomRef.current;
@@ -243,6 +249,11 @@ function GroundGlow() {
 function Scene() {
   const bus = useMemo(() => createGestureBus(), []);
 
+  // 自动演出使用独立的姿态总线，已开启的手势推理仍只写原总线。
+  const [show, setShow] = useState<VideoPerformance | null>(null);
+  const sceneBus = show?.bus ?? bus;
+  const filming = !!show;
+
   const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
   const [reduced, setReduced] = useState(motion.matches);
   useEffect(() => {
@@ -328,13 +339,14 @@ function Scene() {
       onDrop={onDrop}
     >
       <Canvas
-        dpr={mobile ? 1 : [1, step.dpr]}
+        style={filming ? { width: VIDEO_WIDTH, height: VIDEO_HEIGHT, opacity: 0 } : undefined}
+        dpr={filming || mobile ? 1 : [1, step.dpr]}
         gl={{
           antialias: false,
           alpha: false,
           stencil: false,
           powerPreference: "high-performance",
-          preserveDrawingBuffer: false,
+          preserveDrawingBuffer: true,
         }}
         camera={{ position: [0, 4, 20], fov: 50, near: 0.1, far: 120 }}
         onCreated={({ gl }) => {
@@ -347,21 +359,22 @@ function Scene() {
         }}
       >
         <ColorBackground />
-        <CameraRig />
+        <CameraRig filming={filming} />
 
         {/* 状态机与旋转积分必须先于渲染组件更新 */}
         <SceneMotion
-          bus={bus}
+          bus={sceneBus}
+          show={show}
           bloomRef={bloomRef}
           baseBloom={step.bloom}
           photoCount={cards.length}
-          reduced={reduced}
+          reduced={reduced && !filming}
         />
 
-        <Snowfall bus={bus} reduced={reduced} />
-        <ParticleTree bus={bus} count={step.count} reduced={reduced} />
+        <Snowfall bus={sceneBus} reduced={reduced && !filming} />
+        <ParticleTree bus={sceneBus} count={step.count} reduced={reduced && !filming} />
 
-        <PhotoCards bus={bus} cards={cards} reduced={reduced} />
+        <PhotoCards bus={sceneBus} cards={cards} reduced={reduced && !filming} />
 
         <GroundGlow />
 
@@ -380,7 +393,7 @@ function Scene() {
           </EffectComposer>
         )}
 
-        {pinned === null && quality < QUALITY_STEPS.length - 1 && (
+        {!filming && pinned === null && quality < QUALITY_STEPS.length - 1 && (
           <PerformanceGuard level={quality} onDegrade={degrade} />
         )}
       </Canvas>
@@ -392,6 +405,7 @@ function Scene() {
       <HandTracker bus={bus} />
 
       <GestureOverlay
+        onPerformance={setShow}
         rendererRef={rendererRef}
         invalid={invalid}
         reduced={reduced}

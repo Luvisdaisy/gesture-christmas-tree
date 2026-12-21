@@ -14,6 +14,24 @@
 
 照片和海报仅在本机处理。二维码只编码当前站点首页，扫码后可制作自己的树。实际分享前请在对方可访问的站点生成海报，本地预览地址只适合测试。
 
+## 录制短片
+
+点「录视频」即可试听并选择一段 10 秒配乐，照片可选。录制时保持页面在前台。
+
+- **纯音乐**按节奏自动散开、聚拢和变速，无需授权摄像头或下载手势模型。
+- **自己做动作**会把镜像摄像头小窗录进视频。允许摄像头访问并等待模型就绪，倒数后按屏幕提示张掌或握拳。仅使用配乐，不录麦克风。
+
+成片为 720 × 1280 竖屏视频，包含花字、已设置的昵称及当前站点域名。预览后可重录、下载或在支持文件分享的设备上调用系统分享。浏览器根据录制能力生成 WebM 或 MP4。合成在本机完成。
+
+### 配乐来源
+
+两首音频由项目方提供，仅保留以下片段，已做淡入淡出。音频不包含在本仓库的 MIT 许可内。部署、分发或发布视频前，请确认已取得相应音乐授权。
+
+| 曲目 | 原曲时间 | 静态文件 |
+| --- | --- | --- |
+| T-Chenxi, Puer, BallyCash — AM（2.0） | 15.75–25.75 秒 | `public/audio/am.mp3` |
+| T-Chenxi — No stay（2.0特别版） | 18.80–28.80 秒 | `public/audio/no-stay.mp3` |
+
 ## 快速开始
 
 ```bash
@@ -42,6 +60,7 @@ src/
     HandTracker.tsx         # 无 UI 挂载点：把手势引擎接到 bus
     GestureOverlay.tsx      # 引导浮层、上传、摄像头预览、极简 HUD
     PosterDialog.tsx        # 海报预览、重选、下载与系统分享
+    VideoDialog.tsx         # 配乐试听、模式选择、动作提示、视频预览和分享
     BrandMark.tsx           # 左上角品牌区（花字 + 可编辑昵称）
     LanguageSwitch.tsx      # 中 / EN 分段切换器（工具栏与指引卡各一处）
   i18n/
@@ -49,6 +68,7 @@ src/
     LanguageProvider.tsx    # 语言上下文：读/写 localStorage、同步 <html lang> 与 meta
   hooks/
     useHandGestures.ts      # MediaPipe 初始化 + 摄像头 + 推理循环 → 五指姿态写 bus
+    useVideoRecorder.ts     # 混音、录制与资源释放
     useImageUpload.ts       # 上传队列、限制并发解码、选择纹理尺寸
   lib/
     constants.ts            # 自转/画廊/卡片尺寸/环绕半径/姿态阈值等全部可调参数
@@ -59,9 +79,12 @@ src/
     gestureAssets.ts        # WASM / 模型地址、按需下载与进度
     handInference.ts        # Worker 通信、超时和主线程回退
     hand.worker.ts          # MediaPipe 视频帧推理，优先 GPU
+    beatmap.ts              # 配乐节奏谱与旋转速度
+    videoFrame.ts           # 竖屏合成、花字和镜像小窗
     poster.ts               # 干净树底图缓存、照片排版、字体与二维码合成
     composePhotoTexture.ts  # 一次解码生成相框画布和 96px 缩略图
 public/
+  audio/                    # 两段 10 秒配乐
   wasm/1.3.0/               # MediaPipe Vision WASM（同源自托管）
   models/                   # hand_landmarker 模型
   fonts/                    # 品牌区字体 woff2 + OFL 许可证
