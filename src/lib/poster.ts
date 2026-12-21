@@ -221,10 +221,10 @@ export async function composePoster(
   const nick = '60px "Brand Nick"';
   const [qr] = await Promise.all([
     QRCode.toCanvas(new URL("/", window.location.origin).href, {
-      width: 212,
+      width: 132,
       margin: 4,
       errorCorrectionLevel: "M",
-      color: { dark: "#041411", light: "#fff9eb" },
+      color: { dark: "#041411", light: "#d6d8cb" },
     }),
     document.fonts.load(script, greeting),
     document.fonts.load(nick, nickname || invitation),
@@ -256,10 +256,15 @@ export async function composePoster(
 
   ctx.imageSmoothingQuality = "high";
   drawPhotos(ctx, photos);
-  ctx.drawImage(qr, CENTER - qr.width / 2, 1572);
-  ctx.font = '36px "Brand Nick", sans-serif';
-  ctx.fillStyle = GOLD;
-  ctx.fillText(invitation, CENTER, 1840, 960);
+
+  const inset = 56;
+  const qrX = WIDTH - inset - qr.width;
+  const qrY = HEIGHT - inset - qr.height;
+  ctx.drawImage(qr, qrX, qrY);
+  ctx.textAlign = "right";
+  ctx.font = '26px "Brand Nick", sans-serif';
+  ctx.fillStyle = "#acb7aa";
+  ctx.fillText(invitation, qrX - 22, qrY + qr.height / 2);
 
   return new Promise<File>((resolve, reject) => {
     ctx.canvas.toBlob((blob) => {
