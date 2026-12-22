@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * 极简 HUD：
  * - 首次进入的「指引」卡片（localStorage 记住，不再自动弹；昵称也在这张卡里维护）
- * - 右上角小按钮：语言切换 + 呼出/隐藏摄像头预览（含关键点骨架）
+ * - 右上角工具栏：语言切换、摄像头预览、指引、仓库和个人主页
  * - 上传按钮 + 极简图片管理
  * - 剩余空间全部留给 3D 场景
  *
@@ -348,8 +348,7 @@ export default function GestureOverlay({
         <BrandMark name={nickname ?? ""} onSave={saveNickname} />
 
         {/* ---------------- 右上：语言切换 + 工具栏 ----------------
-            窄屏（<md）排成两行：窄的语言开关在上、图标行在下，
-            避免和左上角的品牌花字抢位置；桌面端合成一行。 */}
+            窄屏竖向每行两个图标，避开品牌；横屏排成一行，给摄像头预览留空间。 */}
         <div
           className="scene-tools pointer-events-auto absolute right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 md:flex-row md:items-center md:gap-2.5"
           onPointerDown={(e) => e.stopPropagation()}
@@ -361,7 +360,7 @@ export default function GestureOverlay({
             className="hidden h-4 w-px bg-white/12 md:block"
           />
 
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex landscape:flex">
             <IconButton
               label={showCam ? t("hud.camera.hide") : t("hud.camera.show")}
               active={showCam}
@@ -385,6 +384,17 @@ export default function GestureOverlay({
             >
               <GearIcon />
             </IconButton>
+
+            <IconLink href="https://github.com/Luvisdaisy/gesture-christmas-tree" label={t("hud.github")}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .3a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.74.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.23 1.91 1.23 3.22 0 4.61-2.8 5.62-5.48 5.92.43.38.82 1.11.82 2.24v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .3Z" />
+              </svg>
+            </IconLink>
+            <IconLink href="https://haotiantzz.me/" label={t("hud.homepage")}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1Z" />
+              </svg>
+            </IconLink>
 
             <input
               ref={fileRef}
@@ -754,6 +764,24 @@ export default function GestureOverlay({
 /* 小组件                                                              */
 /* ------------------------------------------------------------------ */
 
+const iconBase = "relative flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition";
+const iconDefault = "border-white/20 bg-white/[0.055] text-white/85 hover:border-gold/60 hover:text-gold";
+
+function IconLink({ href, label, children }: { href: string; label: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      title={label}
+      className={`${iconBase} ${iconDefault} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--champagne)]`}
+    >
+      {children}
+    </a>
+  );
+}
+
 function IconButton({
   children,
   label,
@@ -771,11 +799,7 @@ function IconButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`relative flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition ${
-        active
-          ? "border-gold/45 bg-gold/10 text-gold"
-          : "border-white/20 bg-white/[0.055] text-white/85 hover:border-gold/60 hover:text-gold"
-      }`}
+      className={`${iconBase} ${active ? "border-gold/45 bg-gold/10 text-gold" : iconDefault}`}
     >
       {children}
     </button>

@@ -1,5 +1,5 @@
 import type { HandLandmarkerOptions, HandLandmarkerResult } from "@mediapipe/tasks-vision";
-import { MODEL_SOURCES, WASM_SOURCES, visionUrl } from "./gestureAssets";
+import { WASM_SOURCES, visionUrl } from "./gestureAssets";
 
 export type Inference = {
   worker: boolean;
@@ -7,9 +7,9 @@ export type Inference = {
   close(): void;
 };
 
-function options(modelAssetPath: string, delegate: "GPU" | "CPU"): HandLandmarkerOptions {
+function options(modelAssetBuffer: Uint8Array, delegate: "GPU" | "CPU"): HandLandmarkerOptions {
   return {
-    baseOptions: { modelAssetPath, delegate },
+    baseOptions: { modelAssetBuffer, delegate },
     runningMode: "VIDEO",
     numHands: 1,
     minHandDetectionConfidence: 0.5,
@@ -19,33 +19,33 @@ function options(modelAssetPath: string, delegate: "GPU" | "CPU"): HandLandmarke
 }
 
 // 兼容不支持 Worker、OffscreenCanvas 或位图传输的浏览器。保留 CDN 和 CPU 兜底。
-export async function mainInference(signal: AbortSignal): Promise<Inference> {
+export async function mainInference(signal: AbortSignal, bytes: Uint8Array): Promise<Inference> {
+  signal.throwIfAborted();
   const vision: typeof import("@mediapipe/tasks-vision") = await import(
     /* @vite-ignore */ visionUrl
   );
   let lastError: unknown;
   for (const wasm of WASM_SOURCES) {
+    signal.throwIfAborted();
     const fileset = await vision.FilesetResolver.forVisionTasks(wasm);
-    for (const path of MODEL_SOURCES) {
-      for (const delegate of ["GPU", "CPU"] as const) {
-        signal.throwIfAborted();
-        try {
-          const model = await vision.HandLandmarker.createFromOptions(
-            fileset,
-            options(path, delegate),
-          );
-          if (signal.aborted) {
-            model.close();
-            throw signal.reason;
-          }
-          return {
-            worker: false,
-            detect: async (video, timestamp) => model.detectForVideo(video, timestamp),
-            close: () => model.close(),
-          };
-        } catch (error) {
-          lastError = error;
+    for (const delegate of ["GPU", "CPU"] as const) {
+      signal.throwIfAborted();
+      try {
+        const model = await vision.HandLandmarker.createFromOptions(
+          fileset,
+          options(bytes, delegate),
+        );
+        if (signal.aborted) {
+          model.close();
+          throw signal.reason;
         }
+        return {
+          worker: false,
+          detect: async (video, timestamp) => model.detectForVideo(video, timestamp),
+          close: () => model.close(),
+        };
+      } catch (error) {
+        lastError = error;
       }
     }
   }
@@ -58,7 +58,11 @@ export type HandRequest =
 
 export type Reply = { ready: true } | { result: HandLandmarkerResult } | { error: string };
 
-async function workerInference(signal: AbortSignal, delegate: "GPU" | "CPU"): Promise<Inference> {
+async function workerInference(
+  signal: AbortSignal,
+  bytes: Uint8Array,
+  delegate: "GPU" | "CPU",
+): Promise<Inference> {
   signal.throwIfAborted();
   const worker = new Worker(new URL("./hand.worker.ts", import.meta.url));
   let closed = false;
@@ -108,7 +112,8 @@ async function workerInference(signal: AbortSignal, delegate: "GPU" | "CPU"): Pr
       {
         moduleUrl: new URL(visionUrl, location.href).href,
         wasm: WASM_SOURCES[0],
-        options: options(MODEL_SOURCES[0], delegate),
+        // 结构化克隆，不转移原缓冲区，CPU 重试和运行时主线程回退仍需使用。
+        options: options(bytes, delegate),
       },
       12_000,
     );
@@ -136,7 +141,7 @@ async function workerInference(signal: AbortSignal, delegate: "GPU" | "CPU"): Pr
   };
 }
 
-export async function createInference(signal: AbortSignal): Promise<Inference> {
+export async function createInference(signal: AbortSignal, bytes: Uint8Array): Promise<Inference> {
   if (
     typeof Worker !== "undefined" &&
     typeof OffscreenCanvas !== "undefined" &&
@@ -144,11 +149,11 @@ export async function createInference(signal: AbortSignal): Promise<Inference> {
   ) {
     for (const delegate of ["GPU", "CPU"] as const) {
       try {
-        return await workerInference(signal, delegate);
+        return await workerInference(signal, bytes, delegate);
       } catch {
         signal.throwIfAborted();
       }
     }
   }
-  return mainInference(signal);
+  return mainInference(signal, bytes);
 }
