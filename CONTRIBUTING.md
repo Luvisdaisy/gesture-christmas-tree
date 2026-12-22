@@ -60,4 +60,3 @@ feat: 修改了一些东西，优化体验  # 过于空泛，无法从标题判�
 
 - 分支名：`feat/<主题>`、`fix/<主题>`、`docs/<主题>`，如 `feat/aim-frontmost-pick`。
 - 合并前确保 `npm run typecheck` 与 `npm run build` 通过。
-- 改动功能代码时同步更新 [docs/TECHNICAL.md](docs/TECHNICAL.md) 中受影响的说明。

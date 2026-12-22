@@ -73,6 +73,11 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
 
         {phase === "setup" && (
           <>
+            <p className="text-xs leading-relaxed text-white/75">{t("video.musicRights")}<br />
+              <a className="underline underline-offset-2 break-all" href="https://v.douyin.com/pYIOYQWDIss/" target="_blank" rel="noreferrer">{t("video.douyinAuthor")}</a>
+              <span aria-hidden="true"> · </span>
+              <a className="underline underline-offset-2 break-all" href="https://music.163.com/#/user/home?id=1606290155" target="_blank" rel="noreferrer">{t("video.neteaseAuthor")}</a>
+            </p>
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm text-white/70">{t("video.music")}</legend>
               {TRACKS.map((item) => (

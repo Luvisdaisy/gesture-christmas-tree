@@ -202,7 +202,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
             show.spin = cue.spin;
           }
           if (now - lastDraw >= 30) {
-            drawFrame(ctx, scene, titles, camera, size);
+            drawFrame(ctx, scene, titles, null, size);
             lastDraw = now;
           }
           const tick = Math.floor(elapsed * 10) / 10;
