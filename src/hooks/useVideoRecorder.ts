@@ -14,17 +14,34 @@ export type RecorderProps = {
 
 type Phase = "setup" | "preparing" | "countdown" | "recording" | "preview";
 
-function recordingFormat() {
+function recordingFormats() {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported ||
       typeof AudioContext === "undefined" || !AudioContext.prototype.createMediaStreamDestination ||
-      !HTMLCanvasElement.prototype.captureStream) return;
-  return ["video/webm;codecs=vp8,opus", "video/mp4", "video/webm"].find(
-    (type) => MediaRecorder.isTypeSupported(type),
-  );
+      !HTMLCanvasElement.prototype.captureStream) return [];
+  return [
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/mp4",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ].filter((type) => MediaRecorder.isTypeSupported(type));
+}
+
+// 个别设备通过格式探测后，仍可能在启动指定分辨率的编码器时失败。
+function startRecorder(stream: MediaStream, formats: string[], bitrate: number) {
+  for (const mimeType of formats) {
+    try {
+      const writer = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bitrate });
+      writer.start();
+      return { writer, mimeType };
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "NotSupportedError")) throw error;
+    }
+  }
+  throw new Error("No supported video encoder");
 }
 
 export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: RecorderProps) {
-  const [mimeType] = useState(recordingFormat);
+  const [formats] = useState(recordingFormats);
   const [phase, setPhase] = useState<Phase>("setup");
   const [error, setError] = useState<MessageDescriptor | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -47,8 +64,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
   async function start(track: Track, hands: boolean, greeting: string, size: VideoSize) {
     const output = canvas.current;
     const renderer = rendererRef.current;
-    if (!mimeType || !renderer || !output || cancel.current) return;
-    const type = mimeType.split(";")[0];
+    if (!formats.length || !renderer || !output || cancel.current) return;
     const scene = renderer.domElement;
     const controller = new AbortController();
     const { signal } = controller;
@@ -127,7 +143,7 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
         const capture = output.captureStream(30);
         stream = capture;
         capture.addTrack(destination.stream.getAudioTracks()[0]);
-        const writer = new MediaRecorder(capture, { mimeType, videoBitsPerSecond: size.bitrate });
+        const { writer, mimeType } = startRecorder(capture, formats, size.bitrate);
         recorder = writer;
         const chunks: Blob[] = [];
         writer.ondataavailable = ({ data }) => {
@@ -137,12 +153,12 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
         writer.onstop = () => {
           if (signal.aborted) return;
           if (!stopRequested || !chunks.length) return fail();
+          const type = (chunks[0].type || writer.mimeType || mimeType).split(";")[0];
           const file = new File(chunks, "christmas-tree." + type.split("/")[1], { type });
           cleanup();
           setPreview({ file, url: URL.createObjectURL(file) });
           setPhase("preview");
         };
-        writer.start();
         const startTime = context.currentTime;
         startedAt = startTime;
         source.start(startTime, 0, DURATION);
@@ -205,5 +221,5 @@ export function useVideoRecorder({ bus, rendererRef, onPerformance, nickname }: 
     }
   }
 
-  return { supported: !!mimeType, canvas, phase, seconds, preview, error, reset, start };
+  return { supported: formats.length > 0, canvas, phase, seconds, preview, error, reset, start };
 }

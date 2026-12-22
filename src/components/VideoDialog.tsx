@@ -178,7 +178,9 @@ export default function VideoDialog(props: RecorderProps & { onClose: () => void
             }}>{t("video.retake")}</button>
             {shareFailed && <p role="alert" className="text-sm text-red-200">{t("video.shareError")}</p>}
             <div className="poster-actions">
-              <a href={preview.url} download={preview.file.name}>{t("video.download")}</a>
+              <a href={preview.url} download={preview.file.name}>
+                {t("video.download", { format: preview.file.type === "video/mp4" ? "MP4" : "WebM" })}
+              </a>
               {canShare && <button disabled={sharing} onClick={share}>{t("poster.share")}</button>}
             </div>
           </>

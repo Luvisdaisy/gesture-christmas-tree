@@ -49,7 +49,7 @@ export async function videoTitles(greeting: string, nickname: string, size: Vide
     ctx.fillText(nickname, w / 2, landscape ? 103 : 205, w - 120);
   }
   ctx.shadowBlur = 0;
-  ctx.font = "22px system-ui, sans-serif";
+  ctx.font = "18px system-ui, sans-serif";
   ctx.fillStyle = "#c0c7be";
   ctx.fillText(SITE_URL, w / 2, h - (landscape ? 28 : 40), w - 96);
   return layer;
