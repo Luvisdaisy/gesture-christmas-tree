@@ -25,11 +25,7 @@ import {
   type HandPose,
 } from "@/lib/fingerPose";
 import { POSE } from "@/lib/constants";
-import {
-  getPrefetchProgress,
-  preloadGestureAssets,
-  waitForPrefetch,
-} from "@/lib/gestureAssets";
+import { preloadGestureAssets } from "@/lib/gestureAssets";
 import type { HandLandmarkerResult } from "@mediapipe/tasks-vision";
 import { createInference, mainInference, type Inference } from "@/lib/handInference";
 import type { GestureState } from "@/lib/gestureStateMachine";
@@ -56,6 +52,7 @@ class HandSetupError extends Error {
 
 /** 把底层各种奇形怪状的异常翻译成"文案键 + 参数"，真正显示时再按当前语言渲染 */
 function describeHandError(err: unknown): MessageDescriptor {
+  if (err instanceof DOMException && err.name === "TimeoutError") return { key: "hand.error.timeout" };
   if (err instanceof HandSetupError) {
     return {
       key:
@@ -182,7 +179,7 @@ export function createGestureBus(): GestureBus {
 /* ------------------------------------------------------------------ */
 
 // 下载和模型初始化分开计时。停止、超时或重试时取消旧会话。
-async function initialize(controller: AbortController, fallback = false) {
+async function initialize(controller: AbortController, bytes: Uint8Array, fallback = false) {
   const { signal } = controller;
   signal.throwIfAborted();
   const timer = window.setTimeout(() => controller.abort(new HandSetupError("timeout")), MODEL_TIMEOUT_MS);
@@ -193,7 +190,7 @@ async function initialize(controller: AbortController, fallback = false) {
   });
   try {
     return await Promise.race([
-      fallback ? mainInference(signal) : createInference(signal),
+      fallback ? mainInference(signal, bytes) : createInference(signal, bytes),
       cancelled,
     ]);
   } finally {
@@ -282,7 +279,6 @@ export function useHandGestures(bus: GestureBus) {
     const isCurrent = () => session.current === controller;
     bus.status = "loading";
     bus.message = { key: "hand.message.requestingCamera" };
-    preloadGestureAssets();
 
     const fail = (err: unknown) => {
       if (!isCurrent()) return;
@@ -298,6 +294,9 @@ export function useHandGestures(bus: GestureBus) {
         throw new HandSetupError("noCamera");
       }
 
+      // 与摄像头授权并行，立即接住下载失败，避免等待权限时发生未处理的拒绝。
+      let progress = 0;
+      const assets = preloadGestureAssets(controller.signal, (p) => { progress = p; }).catch(fail);
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -335,33 +334,27 @@ export function useHandGestures(bus: GestureBus) {
       bus.progress = null;
       const progressTimer = window.setInterval(() => {
         if (!isCurrent()) return;
-        const p = getPrefetchProgress();
-        bus.progress = p;
-        if (p !== null) {
-          bus.message = {
-            key: "hand.message.downloading",
-            params: { percent: Math.round(p * 100) },
-          };
-        } else {
-          bus.message = { key: "hand.message.preparingModel" };
-        }
+        bus.progress = Math.min(0.99, progress);
+        bus.message = {
+          key: "hand.message.downloading",
+          params: { percent: Math.round(bus.progress * 100) },
+        };
       }, 400);
 
       const clearProgress = () => window.clearInterval(progressTimer);
       controller.signal.addEventListener("abort", clearProgress, { once: true });
-      try {
-        await waitForPrefetch();
-        if (!isCurrent()) return;
-        const ready = await initialize(controller);
-        if (!isCurrent()) {
-          ready.close();
-          return;
-        }
-        engine.current = ready;
-      } finally {
-        clearProgress();
-        controller.signal.removeEventListener("abort", clearProgress);
+      const bytes = await assets;
+      clearProgress();
+      controller.signal.removeEventListener("abort", clearProgress);
+      if (!bytes || !isCurrent()) return;
+      bus.progress = null;
+      bus.message = { key: "hand.message.preparingModel" };
+      const ready = await initialize(controller, bytes);
+      if (!isCurrent()) {
+        ready.close();
+        return;
       }
+      engine.current = ready;
 
       bus.status = "running";
       bus.message = { key: "hand.message.ready" };
@@ -402,7 +395,7 @@ export function useHandGestures(bus: GestureBus) {
           current.close();
           resetGesture();
           try {
-            const replacement = await initialize(controller, true);
+            const replacement = await initialize(controller, bytes, true);
             if (isCurrent()) engine.current = replacement;
             else replacement.close();
           } catch (fallbackError) {
