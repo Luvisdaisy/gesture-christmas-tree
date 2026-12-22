@@ -49,7 +49,7 @@ import {
   ringRadiusForY,
 } from "@/lib/constants";
 import type { CardItem } from "@/hooks/useImageUpload";
-import { isGalleryEntry, type GestureState } from "@/lib/gestureStateMachine";
+import type { SceneInput } from "@/lib/gestureStateMachine";
 import type { GestureBus } from "@/hooks/useHandGestures";
 
 /** 浮动：幅度 0.15 / 周期 3s */
@@ -124,9 +124,9 @@ function Photo({ canvas, anisotropy }: {
 
 type CardAnim = { focus: number; opacity: number; entry: number; applied: number };
 
-type Props = { reduced: boolean; cards: CardItem[]; bus: GestureBus };
+type Props = { input: SceneInput; reduced: boolean; cards: CardItem[]; bus: GestureBus };
 
-export default function PhotoCards({ cards, bus, reduced }: Props) {
+export default function PhotoCards({ cards, bus, input, reduced }: Props) {
   // 预留排队中照片的位置，避免每解码一张就改变整圈布局。
   const ids = useMemo(() => cards.map((card) => card.id), [cards]);
   const total = ids.length;
@@ -148,12 +148,8 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
 
   /** 环绕 ↔ 画廊的形态混合，0 = 全部在环上，1 = 全部在画廊 */
   const galleryBlend = useRef(0);
-  /** 画廊滚动的逻辑偏移（单位）：进入画廊的边沿会被重置为 0 */
-  const galleryOffset = useRef(0);
-  /** 渲染用的偏移：阻尼跟随逻辑偏移，重置时平滑回卷而不是瞬移 */
-  const galleryOffsetView = useRef(0);
-  /** 上一帧的状态，用于识别 GALLERY 进入边沿 */
-  const prevState = useRef<GestureState>(bus.gestureState);
+  /** 以卡片间距为单位保存进度，切回树时暂停，横竖屏切换时随布局缩放。 */
+  const galleryPosition = useRef(0);
   /** 当前画廊滚动速度：随图片数量自适应，λ=1.5 平滑过渡 */
   const gallerySpeedRef = useRef(0);
 
@@ -181,6 +177,7 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
         focus: 0, opacity: 1, entry: -0.095 * added++, applied: -1,
       });
     }
+    if (total <= 1 || added === total) galleryPosition.current = 0;
     anims.current = next;
     groups.current.length = total;
   }, [ids, total]);
@@ -213,7 +210,7 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
     if (dt <= 0 || total === 0) return;
     const elapsed = state.clock.elapsedTime;
 
-    const pose = bus.pose;
+    const pose = input.pose;
     const focusedNow = focusedRef.current;
     /** 握拳 = 画廊态；张掌（OPEN）与其余姿态都回环绕 */
     const galleryPose = pose === "FIST";
@@ -252,15 +249,6 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
       dt,
     );
 
-    if (galleryPose && !focusedRef.current) {
-      if (total >= 2) {
-        galleryOffset.current -= gallerySpeedRef.current * dt; // 从右向左
-      } else {
-        // 单张：固定在画廊平面中心，不参与循环滚动
-        galleryOffset.current = damp(galleryOffset.current, 0, LAMBDA_GALLERY, dt);
-      }
-    }
-
     /* ---------------- 画廊尺寸：间距 / 总宽 / 可见宽 ---------------- */
     // 竖屏收窄时整体缩小卡片与环绕半径，避免整圈照片飞出画外
     const aspect = (camera as THREE.PerspectiveCamera).aspect || 1;
@@ -277,25 +265,13 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
     const totalWidth = Math.max(total * scaledSpacing, visW * GALLERY_MIN_SPAN_RATIO);
     const halfWidth = totalWidth / 2;
 
-    /* ---------------- 进入 GALLERY 的边沿：重置到初始排列 -------------- */
-    // 只在"非 GALLERY → GALLERY"这一帧做一次（含 FOCUSED 退出回画廊的路径），
-    // 画廊持续期间绝不每帧重置。
-    if (isGalleryEntry(prevState.current, bus.gestureState)) {
-      // 先把偏移折叠到 ±半个周期：与当前画面完全等价（mod 同余），
-      // 这样即使已经滚了很久，回卷也只是一次短距离滑动。
-      const folded = mod(galleryOffset.current + halfWidth, totalWidth) - halfWidth;
-      galleryOffsetView.current = folded;
-      galleryOffset.current = 0;
+    if (galleryPose && !focusedRef.current && total >= 2) {
+      galleryPosition.current = mod(
+        galleryPosition.current + gallerySpeedRef.current * dt / scaledSpacing,
+        totalWidth / scaledSpacing,
+      );
     }
-    prevState.current = bus.gestureState;
-
-    // 渲染偏移 = 逻辑偏移的阻尼跟随（λ≈6，约 0.5s 到位）
-    galleryOffsetView.current = damp(
-      galleryOffsetView.current,
-      galleryOffset.current,
-      6,
-      dt,
-    );
+    const galleryOffset = -galleryPosition.current * scaledSpacing;
 
     /* ---------------- 聚焦位姿 ---------------- */
     camera.getWorldDirection(forward);
@@ -329,7 +305,7 @@ export default function PhotoCards({ cards, bus, reduced }: Props) {
 
       // 画廊位（marquee 无缝循环）
       const gx =
-        mod(i * scaledSpacing + galleryOffsetView.current + halfWidth, totalWidth) -
+        mod(i * scaledSpacing + galleryOffset + halfWidth, totalWidth) -
         halfWidth;
 
       const x = lerp(ox, gx, gb);

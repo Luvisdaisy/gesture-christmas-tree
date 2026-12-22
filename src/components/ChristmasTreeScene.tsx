@@ -26,6 +26,8 @@ import { createGestureBus, type GestureBus } from "@/hooks/useHandGestures";
 import { useImageUpload } from "@/hooks/useImageUpload";
 import { damp } from "@/lib/gestureMath";
 import {
+  createSceneInput,
+  type SceneInput,
   resolveGestureState,
   scatterTargetFor,
   spinTargetFor,
@@ -89,6 +91,7 @@ function CameraRig({ filming }: { filming: boolean }) {
 /* ------------------------------------------------------------------ */
 function SceneMotion({
   bus,
+  input,
   show,
   bloomRef,
   baseBloom,
@@ -96,6 +99,7 @@ function SceneMotion({
   reduced,
 }: {
   bus: GestureBus;
+  input: SceneInput;
   show: VideoPerformance | null;
   bloomRef: React.RefObject<BloomEffect | null>;
   baseBloom: number;
@@ -108,7 +112,7 @@ function SceneMotion({
   useFrame((_state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     if (dt <= 0) return;
-    const pose = bus.pose;
+    const pose = input.update(bus.pose, photoCount, !!show);
 
     /* ---------------- 速度自适应：目标随图片数量线性变化，走阻尼 ----- */
     // photoCount 来自 props：图片增删时组件重渲染，这里的闭包自动拿到新值，
@@ -248,6 +252,7 @@ function GroundGlow() {
 /* ------------------------------------------------------------------ */
 function Scene() {
   const bus = useMemo(() => createGestureBus(), []);
+  const input = useMemo(createSceneInput, []);
 
   // 自动演出使用独立的姿态总线，已开启的手势推理仍只写原总线。
   const [show, setShow] = useState<VideoPerformance | null>(null);
@@ -364,6 +369,7 @@ function Scene() {
         {/* 状态机与旋转积分必须先于渲染组件更新 */}
         <SceneMotion
           bus={sceneBus}
+          input={input}
           show={show}
           bloomRef={bloomRef}
           baseBloom={step.bloom}
@@ -374,7 +380,7 @@ function Scene() {
         <Snowfall bus={sceneBus} reduced={reduced && !filming} />
         <ParticleTree bus={sceneBus} count={step.count} reduced={reduced && !filming} />
 
-        <PhotoCards bus={sceneBus} cards={cards} reduced={reduced && !filming} />
+        <PhotoCards input={input} bus={sceneBus} cards={cards} reduced={reduced && !filming} />
 
         <GroundGlow />
 
@@ -405,6 +411,7 @@ function Scene() {
       <HandTracker bus={bus} />
 
       <GestureOverlay
+        input={input}
         onPerformance={setShow}
         rendererRef={rendererRef}
         invalid={invalid}

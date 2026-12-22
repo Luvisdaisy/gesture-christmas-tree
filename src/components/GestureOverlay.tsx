@@ -24,6 +24,7 @@ import type { WebGLRenderer } from "three";
 import { MAX_CARDS } from "@/lib/constants";
 import PosterDialog from "./PosterDialog";
 import type { CardItem } from "@/hooks/useImageUpload";
+import type { SceneInput, ViewPose } from "@/lib/gestureStateMachine";
 import type { VideoPerformance } from "@/lib/beatmap";
 
 const VideoDialog = lazy(() => import("./VideoDialog"));
@@ -66,6 +67,7 @@ const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
 ];
 
 type Props = {
+  input: SceneInput;
   onPerformance: (show: VideoPerformance | null) => void;
   invalid: boolean;
   rendererRef: React.RefObject<WebGLRenderer | null>;
@@ -105,6 +107,7 @@ const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
 ];
 
 export default function GestureOverlay({
+  input,
   onPerformance,
   rendererRef,
   invalid,
@@ -116,6 +119,13 @@ export default function GestureOverlay({
   onClearCards,
 }: Props) {
   const { t } = useI18n();
+  const hasPhotos = cards.some((card) => !!card.photo);
+  const [gallery, setGallery] = useState(false);
+  function selectView(next: ViewPose) {
+    input.select(next, bus.pose);
+    setGallery(next === "FIST");
+  }
+
   const [showVideo, setShowVideo] = useState(false);
   const [showPoster, setShowPoster] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -219,10 +229,11 @@ export default function GestureOverlay({
         const next = bus.handPresentRef.current;
         return prev === next ? prev : next;
       });
+      setGallery(input.pose === "FIST");
       setPose((prev) => (prev === bus.pose ? prev : bus.pose));
     }, 320);
     return () => window.clearInterval(id);
-  }, [bus]);
+  }, [bus, input]);
 
   /* ---------------- 摄像头预览：把 video 挪进小窗 ----------------
      video 是引擎异步创建的，所以依赖 videoEl 而不是只依赖 status：
@@ -459,28 +470,47 @@ export default function GestureOverlay({
             <p role="status" className="text-center text-xs text-[#fff3d8]">{t("poster.invalid")}</p>
           )}
           {cards.length > 0 && (
-            <div className="photo-strip flex items-center gap-1.5">
-              {cards.map((c) => (
-                <div
-                  key={c.id}
-                  className="group relative grid h-10 w-10 shrink-0 place-items-center"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={c.photo?.thumbnail}
-                    alt={c.photo ? c.name : ""}
-                    className="h-full w-full object-contain"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => onRemoveCard(c.id)}
-                    aria-label={t("hud.removePhoto", { name: c.name })}
-                    className="remove-photo absolute inset-0 flex items-center justify-center bg-black/65 text-[13px] leading-none text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
-                  >
-                    ×
+            <div className="flex items-center gap-3">
+              {hasPhotos && (
+                <div className="view-switch" role="group" aria-label={t("hud.view")}>
+                  <button type="button" aria-pressed={!gallery} onClick={() => selectView("OPEN")}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 2 5 11h3l-5 7h18l-5-7h3L12 2ZM12 18v4" />
+                    </svg>
+                    {t("hud.tree")}
+                  </button>
+                  <button type="button" aria-pressed={gallery} onClick={() => selectView("FIST")}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                      <rect x="6" y="5" width="12" height="14" rx="2" />
+                      <path d="M2 7v10M22 7v10" />
+                    </svg>
+                    {t("hud.gallery")}
                   </button>
                 </div>
-              ))}
+              )}
+              <div className="photo-strip flex items-center gap-1.5">
+                {cards.map((c) => (
+                  <div
+                    key={c.id}
+                    className="group relative grid h-10 w-10 shrink-0 place-items-center"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={c.photo?.thumbnail}
+                      alt={c.photo ? c.name : ""}
+                      className="h-full w-full object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onRemoveCard(c.id)}
+                      aria-label={t("hud.removePhoto", { name: c.name })}
+                      className="remove-photo absolute inset-0 flex items-center justify-center bg-black/65 text-[13px] leading-none text-white opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -506,13 +536,15 @@ export default function GestureOverlay({
                 {t("poster.open")}
               </button>
             )}
-            <button type="button" className="photo-upload video-trigger" onClick={() => setShowVideo(true)}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
-                <rect x="2" y="5" width="14" height="14" rx="3" />
-                <path d="m16 10 6-4v12l-6-4z" />
-              </svg>
-              {t("video.open")}
-            </button>
+            {hasPhotos && (
+              <button type="button" className="photo-upload video-trigger" onClick={() => setShowVideo(true)}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="5" width="14" height="14" rx="3" />
+                  <path d="m16 10 6-4v12l-6-4z" />
+                </svg>
+                {t("video.open")}
+              </button>
+            )}
             {cards.length > 0 && (
               <button type="button" onClick={onClearCards} className="whitespace-nowrap px-1.5 py-2 text-xs text-white/65 transition hover:text-white">
                 {t("hud.clear")}
@@ -581,7 +613,7 @@ export default function GestureOverlay({
         )}
       </div>
 
-      {showVideo && (
+      {showVideo && hasPhotos && (
         <Suspense fallback={null}>
           <VideoDialog
             bus={bus}
@@ -664,7 +696,12 @@ export default function GestureOverlay({
               <li>{t("guide.rule.open")}</li>
               <li>{t("guide.rule.fist")}</li>
               <li>{t("guide.rule.point")}</li>
-              <li>{t("guide.rule.exit")}</li>
+            </ul>
+
+            <ul className="mt-4 space-y-2 border-t border-white/10 pt-4 text-[13px] leading-[1.6] text-white/85">
+              <li><strong className="mr-1 font-medium text-[#f5d697]">{t("hud.view")}</strong> {t("guide.manual")}</li>
+              <li><strong className="mr-1 font-medium text-[#f5d697]">{t("poster.open")}</strong> {t("guide.poster")}</li>
+              <li><strong className="mr-1 font-medium text-[#f5d697]">{t("video.open")}</strong> {t("guide.video")}</li>
             </ul>
 
             <p className="mt-3 text-xs leading-relaxed text-white/65">

@@ -290,7 +290,7 @@ html:lang(zh) .boot-inner p {
 .photo-tray {
   bottom: var(--safe-bottom);
   left: clamp(16px, 3vw, 40px);
-  max-width: min(60vw, 560px);
+  max-width: min(60vw, 660px);
 }
 
 .photo-tray.is-empty {
@@ -326,6 +326,36 @@ html:lang(zh) .boot-inner p {
 .photo-upload:hover {
   transform: translateY(-2px);
   box-shadow: 0 5px 32px #efbd5340;
+}
+
+.view-switch {
+  flex-shrink: 0;
+  display: flex;
+  padding: 3px;
+  border: 1px solid #f5d69745;
+  background: #0b1011e6;
+  border-radius: 999px;
+}
+
+.view-switch button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 34px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  color: #fffb;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.view-switch [aria-pressed="true"] {
+  background: #34433a;
+  color: var(--ivory);
+}
+
+@media (max-width: 480px) {
+  .view-switch button { padding-inline: 9px; font-size: 12px; }
 }
 
 .photo-strip {
@@ -500,13 +530,6 @@ html:lang(zh) .boot-inner p {
 }
 
 /* 视频短片 */
-.photo-tray.is-empty .video-trigger {
-  background: #121914ed;
-  color: var(--champagne);
-  font-weight: 500;
-  box-shadow: none;
-}
-
 .tray-actions { white-space: nowrap; }
 .movie-options {
   display: grid;
