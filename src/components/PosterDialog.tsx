@@ -18,7 +18,7 @@ type Props = {
 type Preview = {
   cards: CardItem[];
   name: string;
-  invitation: string;
+  greeting: string;
   file: File;
   url: string;
 };
@@ -40,7 +40,6 @@ export default function PosterDialog({
   const [retry, setRetry] = useState(0);
   const [sharing, setSharing] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
-  const invitation = t("poster.invitation");
   const greeting = t("brand.script");
   const name = nickname.trim();
 
@@ -63,9 +62,9 @@ export default function PosterDialog({
         const { composePoster } = await import("@/lib/poster");
         if (cancelled) return;
         if (!rendererRef.current) throw new Error("Renderer unavailable");
-        const file = await composePoster(rendererRef.current, photos, name, greeting, invitation);
+        const file = await composePoster(rendererRef.current, photos, name, greeting);
         if (!cancelled) {
-          setPreview({ cards, name, invitation, file, url: URL.createObjectURL(file) });
+          setPreview({ cards, name, greeting, file, url: URL.createObjectURL(file) });
         }
       } catch {
         if (!cancelled) setFailed(true);
@@ -75,14 +74,14 @@ export default function PosterDialog({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [cards, name, greeting, invitation, rendererRef, retry]);
+  }, [cards, name, greeting, rendererRef, retry]);
 
   useEffect(() => {
     if (preview) return () => URL.revokeObjectURL(preview.url);
   }, [preview]);
 
   const visible = preview?.cards === cards ? preview : undefined;
-  const ready = visible && visible.name === name && visible.invitation === invitation && !failed;
+  const ready = visible && visible.name === name && visible.greeting === greeting && !failed;
   const canShare =
     visible &&
     typeof navigator.share === "function" &&

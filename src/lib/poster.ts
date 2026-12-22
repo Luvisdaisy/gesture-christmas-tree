@@ -7,6 +7,8 @@ import { MAX_CARDS } from "./constants";
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const CENTER = WIDTH / 2;
+const URL_Y = HEIGHT - 94;
+const POSTER_URL = "https://christmas-tree.haotiantzz.me/";
 const GOLD = "#f5d697";
 const backgrounds = new WeakMap<THREE.WebGLRenderer, HTMLCanvasElement>();
 
@@ -23,7 +25,7 @@ function makeCanvas(height = HEIGHT) {
 
 // 只借用 WebGL 上下文。独立相机、完整粒子数和固定动画相位，完全隔离实时手势、照片和 DPR。
 function captureTree(gl: THREE.WebGLRenderer) {
-  const height = 1320;
+  const height = 1636;
   const ctx = makeCanvas(height);
   const target = new THREE.WebGLRenderTarget(WIDTH, height, {
     colorSpace: THREE.SRGBColorSpace,
@@ -41,7 +43,7 @@ function captureTree(gl: THREE.WebGLRenderer) {
   u.uIntro.value = 4;
   u.uScatter.value = 0;
   u.uTime.value = 2.4;
-  u.uPixelRatio.value = 3.1;
+  u.uPixelRatio.value = 3.8;
   scene.add(new THREE.Points(geometry, material));
 
   try {
@@ -94,6 +96,8 @@ function background(gl: THREE.WebGLRenderer) {
     const x = random() * WIDTH;
     const y = random() * HEIGHT;
     ctx.globalAlpha = 0.14 + random() * 0.65;
+    // 压暗网址背后的星点，避免高光穿过字母。
+    if (Math.abs(y - URL_Y) < 40 && Math.abs(x - CENTER) < 300) ctx.globalAlpha *= 0.06;
     ctx.fillStyle = i % 3 ? "#fff8e7" : GOLD;
     if (i % 38 === 0) {
       glint(ctx, x, y, random() * 13 + 5);
@@ -108,10 +112,12 @@ function background(gl: THREE.WebGLRenderer) {
   const tree = captureTree(gl);
   ctx.save();
   // WebGL 从左下角读像素。用叠加混合和柔光保留粒子间的夜空。
-  ctx.translate(0, 920 + tree.height / 2);
+  const treeBottom = 1850;
+  const star = treeBottom - 422;
+  ctx.translate(0, treeBottom);
   ctx.scale(1, -1);
   ctx.globalCompositeOperation = "screen";
-  const glow = ctx.createRadialGradient(CENTER, 1152, 0, CENTER, 1152, 160);
+  const glow = ctx.createRadialGradient(CENTER, star, 0, CENTER, star, 185);
   glow.addColorStop(0, "#ffc36070");
   glow.addColorStop(1, "#ffc36000");
   ctx.fillStyle = glow;
@@ -127,51 +133,51 @@ function background(gl: THREE.WebGLRenderer) {
 type Row = [count: number, y: number, size: number];
 const ROWS: Row[][] = [
   [],
-  [[1, 1030, 465]],
+  [[1, 1165, 507]],
   [
-    [1, 810, 335],
-    [1, 1220, 375],
+    [1, 894, 365],
+    [1, 1400, 409],
   ],
   [
-    [1, 765, 310],
-    [2, 1190, 344],
+    [1, 838, 338],
+    [2, 1363, 375],
   ],
   [
-    [2, 817, 278],
-    [2, 1240, 330],
+    [2, 902, 303],
+    [2, 1425, 360],
   ],
   [
-    [1, 660, 235],
-    [2, 982, 262],
-    [2, 1325, 280],
+    [1, 709, 256],
+    [2, 1106, 286],
+    [2, 1530, 305],
   ],
   [
-    [1, 660, 235],
-    [2, 980, 258],
-    [3, 1320, 245],
+    [1, 709, 256],
+    [2, 1104, 281],
+    [3, 1524, 267],
   ],
   [
-    [2, 706, 216],
-    [2, 998, 242],
-    [3, 1330, 246],
+    [2, 765, 235],
+    [2, 1126, 264],
+    [3, 1536, 268],
   ],
   [
-    [1, 624, 166],
-    [2, 850, 194],
-    [2, 1110, 210],
-    [3, 1390, 212],
+    [1, 664, 181],
+    [2, 943, 211],
+    [2, 1264, 229],
+    [3, 1610, 231],
   ],
   [
-    [1, 624, 166],
-    [2, 850, 194],
-    [3, 1110, 205],
-    [3, 1390, 212],
+    [1, 664, 181],
+    [2, 943, 211],
+    [3, 1264, 223],
+    [3, 1610, 231],
   ],
   [
-    [1, 624, 166],
-    [2, 850, 194],
-    [3, 1110, 200],
-    [4, 1380, 194],
+    [1, 664, 181],
+    [2, 943, 211],
+    [3, 1264, 218],
+    [4, 1598, 211],
   ],
 ];
 
@@ -214,20 +220,19 @@ export async function composePoster(
   photos: HTMLCanvasElement[],
   nickname: string,
   greeting: string,
-  invitation: string,
 ) {
   if (!photos.length || photos.length > MAX_CARDS) throw new Error("Invalid photo count");
   const script = '88px "Brand Script"';
   const nick = '60px "Brand Nick"';
   const [qr] = await Promise.all([
-    QRCode.toCanvas(new URL("/", window.location.origin).href, {
-      width: 132,
+    QRCode.toCanvas(POSTER_URL, {
+      scale: 4,
       margin: 4,
       errorCorrectionLevel: "M",
-      color: { dark: "#041411", light: "#d6d8cb" },
+      color: { dark: "#020f0c", light: "#648e80" },
     }),
     document.fonts.load(script, greeting),
-    document.fonts.load(nick, nickname || invitation),
+    nickname && document.fonts.load(nick, nickname),
   ]);
 
   const ctx = makeCanvas();
@@ -257,14 +262,20 @@ export async function composePoster(
   ctx.imageSmoothingQuality = "high";
   drawPhotos(ctx, photos);
 
-  const inset = 56;
+  // 仅裁圆底色的外角，保留定位图案四周的静区。
+  const inset = 20;
   const qrX = WIDTH - inset - qr.width;
   const qrY = HEIGHT - inset - qr.height;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(qrX, qrY, qr.width, qr.height, 12);
+  ctx.clip();
   ctx.drawImage(qr, qrX, qrY);
-  ctx.textAlign = "right";
-  ctx.font = '26px "Brand Nick", sans-serif';
-  ctx.fillStyle = "#acb7aa";
-  ctx.fillText(invitation, qrX - 22, qrY + qr.height / 2);
+  ctx.restore();
+
+  ctx.font = "30px system-ui, sans-serif";
+  ctx.fillStyle = "#a5b9ac";
+  ctx.fillText(POSTER_URL, CENTER, URL_Y, WIDTH - 2 * (inset + qr.width + 20));
 
   return new Promise<File>((resolve, reject) => {
     ctx.canvas.toBlob((blob) => {
