@@ -1,3 +1,5 @@
+import { SITE_URL } from "./constants";
+
 // 两种画质共用同一套逻辑坐标。超清在 WebGL 和合成画布中都按 1.5 倍渲染。
 export function videoSize(fullHD: boolean, landscape: boolean) {
   const dpr = fullHD ? 1.5 : 1;
@@ -49,7 +51,7 @@ export async function videoTitles(greeting: string, nickname: string, size: Vide
   ctx.shadowBlur = 0;
   ctx.font = "22px system-ui, sans-serif";
   ctx.fillStyle = "#c0c7be";
-  ctx.fillText(new URL(window.location.origin).host, w / 2, h - (landscape ? 28 : 40), w - 96);
+  ctx.fillText(SITE_URL, w / 2, h - (landscape ? 28 : 40), w - 96);
   return layer;
 }
 

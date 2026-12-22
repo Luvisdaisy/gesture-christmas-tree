@@ -2,13 +2,12 @@ import * as THREE from "three";
 import QRCode from "qrcode";
 import { createTreeGeometry, createTreeMaterial } from "@/components/ParticleTree";
 import { mulberry32, PARTICLE_COUNT } from "./treeGeometry";
-import { MAX_CARDS } from "./constants";
+import { MAX_CARDS, SITE_URL } from "./constants";
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const CENTER = WIDTH / 2;
 const URL_Y = HEIGHT - 94;
-const POSTER_URL = "https://christmas-tree.haotiantzz.me/";
 const GOLD = "#f5d697";
 const backgrounds = new WeakMap<THREE.WebGLRenderer, HTMLCanvasElement>();
 
@@ -225,7 +224,7 @@ export async function composePoster(
   const script = '88px "Brand Script"';
   const nick = '60px "Brand Nick"';
   const [qr] = await Promise.all([
-    QRCode.toCanvas(POSTER_URL, {
+    QRCode.toCanvas(SITE_URL, {
       scale: 4,
       margin: 4,
       errorCorrectionLevel: "M",
@@ -275,7 +274,7 @@ export async function composePoster(
 
   ctx.font = "30px system-ui, sans-serif";
   ctx.fillStyle = "#a5b9ac";
-  ctx.fillText(POSTER_URL, CENTER, URL_Y, WIDTH - 2 * (inset + qr.width + 20));
+  ctx.fillText(SITE_URL, CENTER, URL_Y, WIDTH - 2 * (inset + qr.width + 20));
 
   return new Promise<File>((resolve, reject) => {
     ctx.canvas.toBlob((blob) => {
