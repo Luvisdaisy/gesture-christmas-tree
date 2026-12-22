@@ -6,7 +6,7 @@
    原来是 next/font/local 在构建期生成 @font-face；Astro 里直接写死，文件放
    public/fonts/ 用固定路径 —— 少一层构建魔法，CDN 上也更好命中缓存。
    - Brand Script：Lugrasimo，只覆盖拉丁字母，首屏可见 → 在 index.astro 里预加载
-   - Brand Nick：ZCOOL KuaiLe，单文件 851KB，**不预加载**，只有真渲染昵称才取 */
+   - Brand Nick：ZCOOL KuaiLe，单文件 851KB，**不预加载**，显示昵称或生成海报时才取 */
 @font-face {
   font-family: "Brand Script";
   src: url("/fonts/Lugrasimo-Regular.woff2") format("woff2");
@@ -290,7 +290,7 @@ html:lang(zh) .boot-inner p {
 .photo-tray {
   bottom: var(--safe-bottom);
   left: clamp(16px, 3vw, 40px);
-  max-width: min(60vw, 560px);
+  max-width: min(60vw, 660px);
 }
 
 .photo-tray.is-empty {
@@ -326,6 +326,36 @@ html:lang(zh) .boot-inner p {
 .photo-upload:hover {
   transform: translateY(-2px);
   box-shadow: 0 5px 32px #efbd5340;
+}
+
+.view-switch {
+  flex-shrink: 0;
+  display: flex;
+  padding: 3px;
+  border: 1px solid #f5d69745;
+  background: #0b1011e6;
+  border-radius: 999px;
+}
+
+.view-switch button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 34px;
+  padding-inline: 12px;
+  border-radius: 999px;
+  color: #fffb;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.view-switch [aria-pressed="true"] {
+  background: #34433a;
+  color: var(--ivory);
+}
+
+@media (max-width: 480px) {
+  .view-switch button { padding-inline: 9px; font-size: 12px; }
 }
 
 .photo-strip {
@@ -396,4 +426,251 @@ html:lang(zh) .boot-inner p {
   .pose-feedback { animation: none; transform: translateX(-50%); }
   .photo-upload { transition: none; }
   .photo-upload:hover { transform: none; }
+}
+
+.photo-upload.poster-trigger {
+  background: linear-gradient(120deg, var(--ivory), var(--champagne) 70%, #dbb36c);
+  color: #281c09;
+  font-weight: 600;
+}
+
+.photo-upload:disabled {
+  cursor: default;
+  transform: none;
+  box-shadow: none;
+}
+
+.photo-tray:not(.is-empty) .photo-upload {
+  padding-inline: clamp(10px, 3vw, 18px);
+  white-space: nowrap;
+}
+
+.poster-dialog {
+  padding: 0;
+  width: min(420px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  border: 1px solid rgb(245 214 151 / 24%);
+  border-radius: 22px;
+  background: linear-gradient(145deg, #19211f, #0b1011 75%);
+  color: var(--ivory);
+  cursor: default;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.poster-dialog::backdrop {
+  background: #00090bc9;
+  backdrop-filter: blur(6px);
+}
+
+.poster-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 20px 20px;
+}
+
+.poster-preview {
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: clamp(130px, (100dvh - 272px) * 9 / 16, 100%);
+  aspect-ratio: 9 / 16;
+  background: var(--night);
+  box-shadow: 0 8px 24px #0006;
+  border-radius: 6px;
+  overflow: hidden;
+  user-select: auto;
+}
+
+.poster-actions {
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.poster-actions > * {
+  flex: 1;
+  text-align: center;
+  line-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--champagne);
+}
+
+.poster-actions > :last-child {
+  background: var(--champagne);
+  color: #281c09;
+}
+
+.poster-actions :is([aria-disabled="true"], :disabled) {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+@media (max-width: 380px), (max-height: 510px) and (orientation: landscape) {
+  .photo-tray:not(.is-empty) .photo-upload {
+    font-size: 12px;
+    letter-spacing: 0;
+    gap: 4px;
+    padding-inline: 9px;
+  }
+  .poster-trigger svg { display: none; }
+  .poster-panel { padding-inline: 12px; }
+}
+
+@media (max-height: 510px) and (orientation: landscape) {
+  .photo-tray:not(.is-empty) { max-width: max(45vw, 280px); }
+  .poster-dialog { width: min(640px, calc(100vw - 24px)); }
+  .poster-panel { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .poster-preview { grid-area: 1 / 1 / 5 / 2; width: max(120px, (100dvh - 60px) * 9 / 16); }
+}
+
+/* 视频短片 */
+.tray-actions { white-space: nowrap; }
+.movie-options {
+  display: grid;
+  gap: 12px;
+  padding: 14px 20px 20px;
+}
+
+.movie-track {
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 16px;
+  background: #0002;
+  border: 1px solid #ffffff24;
+  border-radius: 14px;
+}
+
+.movie-track[data-active="true"] {
+  border-color: #f5d697aa;
+  background: #f5d6970d;
+}
+
+.movie-radio {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #fff5;
+  border: 3px solid #19211f;
+}
+
+.movie-track[data-active="true"] .movie-radio {
+  box-shadow: 0 0 0 1px var(--champagne);
+  background: var(--champagne);
+}
+
+.movie-listen {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--champagne);
+  background: #f5d69712;
+}
+
+.movie-listen:hover { background: #f5d69726; }
+
+.movie-mode {
+  display: flex;
+  padding: 4px;
+  border-radius: 12px;
+  background: #0005;
+  font-size: 14px;
+}
+
+.movie-mode button {
+  flex: 1;
+  border-radius: 9px;
+  padding: 10px 0;
+  color: #fff9;
+}
+
+.movie-mode [aria-pressed="true"] {
+  background: #34433a;
+  color: var(--ivory);
+}
+
+.movie-frame {
+  position: relative;
+  width: clamp(130px, (100dvh - 230px) * 9 / 16, 100%);
+}
+
+.movie-dialog[data-wide="true"] {
+  width: min(820px, calc(100vw - 24px));
+}
+
+.movie-dialog[data-wide="true"] .movie-frame {
+  width: clamp(200px, (100dvh - 230px) * 16 / 9, 100%);
+  aspect-ratio: 16 / 9;
+}
+
+.movie-frame :is(canvas,video) { width: 100%; height: 100%; }
+.movie-count {
+  position: absolute;
+  color: var(--ivory);
+  font-size: 72px;
+  text-shadow: 0 2px 15px black;
+}
+
+.movie-dialog progress {
+  appearance: none;
+  height: 4px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff26;
+  accent-color: var(--champagne);
+}
+.movie-dialog progress::-webkit-progress-bar { background: transparent; }
+.movie-dialog progress::-webkit-progress-value { background: var(--champagne); }
+.movie-dialog progress::-moz-progress-bar { background: var(--champagne); }
+
+@media (max-width: 760px), (max-height: 510px) and (orientation: landscape) {
+  .tray-actions { gap: 6px; }
+  .tray-actions .poster-trigger svg, .photo-tray:not(.is-empty) .video-trigger svg { display: none; }
+  .photo-tray:not(.is-empty) .photo-upload {
+    padding-inline: clamp(5px, 2.2vw, 12px);
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+  .photo-tray.is-empty .photo-upload { padding-inline: clamp(14px, 5vw, 24px); }
+  .photo-tray:not(.is-empty) { max-width: calc(100vw - 32px); }
+  .tray-actions { flex-wrap: wrap; }
+  .is-empty .tray-actions { flex-wrap: nowrap; }
+}
+
+@media (max-width: 350px) {
+  .photo-tray:not(.is-empty) .photo-upload { padding-inline: 5px; }
+  .tray-actions { gap: 4px; }
+  .tray-actions button:last-child:not(.video-trigger) { padding-inline: 2px; }
+  .movie-options { padding-inline: 14px; }
+}
+
+@media (max-height: 510px) and (orientation: landscape) {
+  .movie-dialog:has(.movie-options fieldset) { width: min(760px, calc(100vw - 24px)); }
+  .movie-options:has(fieldset) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+    align-items: center;
+  }
+  .movie-options header, .movie-options [role="alert"] { grid-column: 1 / -1; }
+  .movie-options fieldset { grid-row: 2 / 5; }
+  .movie-options .movie-mode { grid-column: 2; }
+  .movie-options:has(fieldset) p { font-size: 12px; line-height: 1.45; }
+  .movie-options:has(fieldset) .poster-actions { grid-area: 5 / 2; }
+  .movie-frame { width: max(120px, (100dvh - 60px) * 9 / 16); }
+  .movie-dialog[data-wide="true"] .movie-frame {
+    width: min(calc(100vw - 300px), (100dvh - 60px) * 16 / 9, 540px);
+  }
+}
+
+@media (max-height: 630px) {
+  .movie-options { gap: 8px; padding-block: 8px 12px; }
+  .movie-options legend { margin-bottom: 4px; }
+  .movie-track > button:first-child, .movie-mode button { padding-block: 6px; }
 }

@@ -4,11 +4,11 @@
  * 左上角品牌区：花字 "Merry Christmas" + 昵称（可编辑、可留空）。
  *
  * - 层级：花字是主标题（字号最大），昵称是副标题（白色、字号明显更小）。
- * - 字体：只作用于这块 UI，用 public/fonts/ 下的自托管 woff2，
+ * - 字体：与导出海报共用，用 public/fonts/ 下的自托管 woff2，
  *   @font-face 声明在 globals.css（原先是 next/font/local）：
  *   花字 Lugrasimo（类名 .brand-script）；昵称 ZCOOL KuaiLe（类名 .brand-name）。
  *   两者均为 SIL OFL 授权，许可证放在 public/fonts/ 下。
- * - 未填昵称时不显示任何东西（没有占位、没有 "+"），昵称改到右上角「指引」里维护；
+ * - 未填昵称时不显示任何东西（没有占位、没有 "+"），可在「指引」和海报中填写；
  *   有昵称时点一下仍可就地改。
  */
 

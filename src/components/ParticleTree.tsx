@@ -110,6 +110,42 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
+/** 实时场景和海报共用同一套粒子属性与着色器，材质和动画状态各自独立。 */
+export function createTreeGeometry(count: number) {
+  const data = createTreeBuffers(count);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
+  g.setAttribute("aChaos", new THREE.BufferAttribute(data.chaos, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
+  g.setAttribute("aLayer", new THREE.BufferAttribute(data.layers, 1));
+  g.setAttribute("aSize", new THREE.BufferAttribute(data.sizes, 1));
+  g.setAttribute("aPhase", new THREE.BufferAttribute(data.phases, 1));
+  g.setDrawRange(0, data.count);
+  return g;
+}
+
+export function createTreeMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms: {
+      uIntro: { value: 0 },
+      uBoost: { value: 1 },
+      uRotation: { value: 0 },
+      uTime: { value: 0 },
+      uScatter: { value: 1 }, // 与 bus.scatterT 初值一致 → 入场从星尘聚合
+      uDim: { value: 1 },
+      uSize: { value: 42 },
+      uPixelRatio: { value: 1 },
+    },
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+}
+
 type ParticleTreeProps = {
   bus: GestureBus;
   /** 实际参与渲染的粒子数（LOD 降级时下调） */
@@ -123,51 +159,17 @@ export default function ParticleTree({ bus, count, reduced }: ParticleTreeProps)
 
   // 画质只降不升，首次分配即可覆盖后续所有档位。
   const initialCount = useRef(count).current;
-  const data = useMemo(() => createTreeBuffers(initialCount), [initialCount]);
-
-  const geometry = useMemo(() => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
-    g.setAttribute("aChaos", new THREE.BufferAttribute(data.chaos, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(data.colors, 3));
-    g.setAttribute("aLayer", new THREE.BufferAttribute(data.layers, 1));
-    g.setAttribute("aSize", new THREE.BufferAttribute(data.sizes, 1));
-    g.setAttribute("aPhase", new THREE.BufferAttribute(data.phases, 1));
-    g.setDrawRange(0, data.count);
-    return g;
-  }, [data]);
+  const geometry = useMemo(() => createTreeGeometry(initialCount), [initialCount]);
 
   useEffect(() => {
-    geometry.setDrawRange(0, Math.min(count, data.count));
-  }, [count, geometry, data.count]);
+    geometry.setDrawRange(0, Math.min(count, initialCount));
+  }, [count, geometry, initialCount]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // 材质用命令式创建：保证 useFrame 里改的 uniforms 就是 GPU 上那一份对象
   // （<shaderMaterial uniforms={...} /> 会被 R3F 浅拷贝，逐帧改不生效）
-  const material = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        vertexShader,
-        fragmentShader,
-        uniforms: {
-          uIntro: { value: 0 },
-          uBoost: { value: 1 },
-          uRotation: { value: 0 },
-          uTime: { value: 0 },
-          uScatter: { value: 1 }, // 与 bus.scatterT 初值一致 → 入场从星尘聚合
-          uDim: { value: 1 },
-          uSize: { value: 42 },
-          uPixelRatio: { value: 1 },
-        },
-        transparent: true,
-        depthWrite: false,
-        depthTest: true,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-      }),
-    [],
-  );
+  const material = useMemo(createTreeMaterial, []);
 
   useEffect(() => () => material.dispose(), [material]);
 

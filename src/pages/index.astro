@@ -48,7 +48,7 @@ const bootStrings = {
     <meta property="og:type" content="website" />
 
     {/* 花字字体（品牌区首屏可见）预加载；851KB 的中文昵称字体**不**预加载，
-        只有真的渲染昵称时才取，空昵称零请求 —— 与 next/font 的 preload 语义一致 */}
+        显示昵称或制作海报时才加载 */}
     <link
       rel="preload"
       href="/fonts/Lugrasimo-Regular.woff2"

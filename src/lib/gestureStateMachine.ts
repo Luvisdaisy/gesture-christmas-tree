@@ -1,7 +1,7 @@
 /**
  * gestureStateMachine.ts
  * ------------------------------------------------------------------
- * 手势状态机（纯函数，无副作用，方便单测）。
+ * 手动与手势输入仲裁、手势状态机。
  *
  * V5 起不再有"瞄准"通道：POINT 直接聚焦离屏幕最近的那张照片（由 PhotoCards 判定），
  * 状态机只负责把它顶到最高优先级。
@@ -50,13 +50,37 @@ export function resolveGestureState(input: GestureInput): GestureState {
   return "IDLE";
 }
 
-/**
- * 是否"刚刚进入 GALLERY"（用于一次性重置画廊起始位置）。
- * 放在状态机模块里，保证边沿判定只有一处定义。
- */
-export function isGalleryEntry(prev: GestureState, next: GestureState): boolean {
-  return next === "GALLERY" && prev !== "GALLERY";
+/** 手动选择保持到下一个明确手势。正在保持的手势、丢手和过渡姿态都不抢回控制。 */
+export type ViewPose = "OPEN" | "FIST";
+
+export function createSceneInput() {
+  let manual: ViewPose | null = null;
+  let previous: HandPose = "NONE";
+  let pose: HandPose = "NONE";
+
+  return {
+    get pose() { return pose; },
+    select(next: ViewPose, current: HandPose) {
+      previous = current;
+      manual = next;
+      pose = next;
+    },
+    // 每帧只在 SceneMotion 仲裁一次，照片和粒子读取同一结果。
+    update(raw: HandPose, photoCount: number, filming: boolean) {
+      if (filming) {
+        pose = raw;
+        return pose;
+      }
+      const gesture = raw === "OPEN" || raw === "FIST" || raw === "POINT";
+      if (!photoCount || (gesture && raw !== previous)) manual = null;
+      previous = raw;
+      pose = manual ?? raw;
+      return pose;
+    },
+  };
 }
+
+export type SceneInput = ReturnType<typeof createSceneInput>;
 
 /** 该状态下场景自转的目标角速度（rad/s） */
 export function spinTargetFor(state: GestureState, baseSpin: number): number {
