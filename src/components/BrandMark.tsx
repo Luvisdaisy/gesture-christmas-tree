@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/useI18n";
 
 /** 昵称最大长度 */
-export const NICK_MAX = 12;
+export const NICK_MAX = 20;
 
 type Props = {
   name: string;
