@@ -24,7 +24,7 @@ import {
   type FingerPhase,
   type HandPose,
 } from "@/lib/fingerPose";
-import { POSE } from "@/lib/constants";
+import { DEFAULT_SPEEDS, POSE } from "@/lib/constants";
 import { preloadGestureAssets } from "@/lib/gestureAssets";
 import type { HandLandmarkerResult } from "@mediapipe/tasks-vision";
 import { createInference, mainInference, type Inference } from "@/lib/handInference";
@@ -127,6 +127,10 @@ export type GestureBus = {
   progress: number | null;
   videoEl: HTMLVideoElement | null;
 
+  /** HUD 调节的速度倍率，独立于手势和照片数量。 */
+  spinMultiplier: number;
+  galleryMultiplier: number;
+
   /* -------- 场景状态（渲染侧写、渲染侧读） -------- */
   /** 场景整体旋转角（rad） */
   sceneRotationY: number;
@@ -160,6 +164,7 @@ export function createGestureBus(): GestureBus {
     progress: null,
     videoEl: null,
 
+    ...DEFAULT_SPEEDS,
     sceneRotationY: 0,
     rotationVelocity: 0,
     // 开场从"散开的星尘"聚合成树，作为入场动画

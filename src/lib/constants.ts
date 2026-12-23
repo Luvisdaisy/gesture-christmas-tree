@@ -16,6 +16,8 @@ export const SITE_URL = "https://christmas-tree.haotiantzz.me/";
 
 export const MAX_CARDS = 10;
 
+export const DEFAULT_SPEEDS = { spinMultiplier: 1, galleryMultiplier: 1 };
+
 /** 自转速度（rad/s） */
 export const SPIN_SPEED = {
   EMPTY: 0.2, // 0 张：0.2 rad/s，约 31s/圈

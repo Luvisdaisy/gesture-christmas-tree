@@ -266,8 +266,9 @@ export default function PhotoCards({ cards, bus, input, reduced }: Props) {
     const halfWidth = totalWidth / 2;
 
     if (galleryPose && !focusedRef.current && total >= 2) {
+      const speed = gallerySpeedRef.current * bus.galleryMultiplier;
       galleryPosition.current = mod(
-        galleryPosition.current + gallerySpeedRef.current * dt / scaledSpacing,
+        galleryPosition.current + speed * dt / scaledSpacing,
         totalWidth / scaledSpacing,
       );
     }

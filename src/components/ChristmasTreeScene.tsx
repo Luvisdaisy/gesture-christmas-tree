@@ -133,7 +133,8 @@ function SceneMotion({
     bus.gestureState = state;
 
     /* ---------------- 基线自转：目标速度由状态决定，λ≈3 阻尼约 1s ---- */
-    const targetSpin = reduced ? 0 : spinTargetFor(state, show?.spin ?? spinSpeedRef.current);
+    const baseSpin = show?.spin ?? spinSpeedRef.current * bus.spinMultiplier;
+    const targetSpin = reduced ? 0 : spinTargetFor(state, baseSpin);
     bus.rotationVelocity = damp(bus.rotationVelocity, targetSpin, LAMBDA_SPIN, dt);
     bus.sceneRotationY += bus.rotationVelocity * dt;
 

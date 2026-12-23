@@ -21,7 +21,7 @@ import { sameMessage, type MessageDescriptor, type MessageKey } from "@/i18n/mes
 import BrandMark, { NICK_MAX } from "./BrandMark";
 import LanguageSwitch from "./LanguageSwitch";
 import type { WebGLRenderer } from "three";
-import { MAX_CARDS } from "@/lib/constants";
+import { DEFAULT_SPEEDS, MAX_CARDS } from "@/lib/constants";
 import PosterDialog from "./PosterDialog";
 import type { CardItem } from "@/hooks/useImageUpload";
 import type { SceneInput, ViewPose } from "@/lib/gestureStateMachine";
@@ -105,6 +105,104 @@ const FINGERTIPS: ReadonlyArray<readonly [number, FingerName]> = [
   [16, "ring"],
   [20, "pinky"],
 ];
+
+function SpeedSlider({ speed, onChange, label }: {
+  speed: number;
+  onChange: (speed: number) => void;
+  label: string;
+}) {
+  const display = `${speed.toFixed(1)}×`;
+  return (
+    <label>
+      {label}
+      <span aria-hidden="true">{display}</span>
+      <input
+        type="range"
+        min={0}
+        max={2}
+        step={0.1}
+        value={speed}
+        aria-valuetext={display}
+        onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+      />
+    </label>
+  );
+}
+
+function SpeedControls({ bus }: { bus: GestureBus }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [speeds, setSpeeds] = useState(() => ({
+    spinMultiplier: bus.spinMultiplier,
+    galleryMultiplier: bus.galleryMultiplier,
+  }));
+  function applySpeeds(next: typeof speeds) {
+    Object.assign(bus, next);
+    setSpeeds(next);
+  }
+
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={root} className="relative col-span-2 flex justify-end">
+      <button
+        ref={trigger}
+        type="button"
+        className={`${iconBase} ${iconDefault} aria-expanded:border-gold/50 aria-expanded:text-gold`}
+        aria-label={t("hud.speed")}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M3 18a10 10 0 1 1 18 0M12 14l5-5M5 12h1m6-7v1m6 6h1" />
+          <circle cx="12" cy="14" r="1.5" />
+        </svg>
+      </button>
+      {open && (
+        <div className="speed-controls backdrop-blur-md" role="group" aria-label={t("hud.speed")}>
+          <SpeedSlider
+            label={t("hud.rotationSpeed")}
+            speed={speeds.spinMultiplier}
+            onChange={(spinMultiplier) => applySpeeds({ ...speeds, spinMultiplier })}
+          />
+          <SpeedSlider
+            label={t("hud.gallerySpeed")}
+            speed={speeds.galleryMultiplier}
+            onChange={(galleryMultiplier) => applySpeeds({ ...speeds, galleryMultiplier })}
+          />
+          <button
+            type="button"
+            className="min-h-8 self-center justify-self-end whitespace-nowrap rounded-full border border-white/20 px-3 text-white/80 transition hover:border-gold/50 hover:text-gold"
+            onClick={() => applySpeeds(DEFAULT_SPEEDS)}
+          >
+            {t("hud.resetSpeed")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function GestureOverlay({
   input,
@@ -272,7 +370,7 @@ export default function GestureOverlay({
       const px = (p: { x: number }) => (1 - p.x) * w; // 与镜像预览对齐
       const py = (p: { y: number }) => p.y * h;
 
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1;
       ctx.strokeStyle = "rgba(245, 197, 66, 0.55)";
       ctx.beginPath();
       for (const [a, b] of HAND_CONNECTIONS) {
@@ -284,7 +382,7 @@ export default function GestureOverlay({
       for (let i = 0; i < 21; i++) {
         const isKey = i === 4 || i === 8;
         ctx.beginPath();
-        ctx.arc(px(lm[i]), py(lm[i]), isKey ? 3.6 : 2, 0, Math.PI * 2);
+        ctx.arc(px(lm[i]), py(lm[i]), isKey ? 2.2 : 1.2, 0, Math.PI * 2);
         ctx.fillStyle = isKey ? "#ffffff" : "rgba(255,255,255,0.7)";
         ctx.fill();
       }
@@ -295,7 +393,7 @@ export default function GestureOverlay({
         if (!point) continue;
         const extended = bus.fingerPhases[name] === "extended";
         ctx.beginPath();
-        ctx.arc(px(point), py(point), extended ? 4.2 : 2.4, 0, Math.PI * 2);
+        ctx.arc(px(point), py(point), extended ? 2.6 : 1.5, 0, Math.PI * 2);
         ctx.fillStyle = extended ? "#F5C542" : "rgba(255,255,255,0.35)";
         ctx.fill();
       }
@@ -344,23 +442,23 @@ export default function GestureOverlay({
   return (
     <>
       {/* 只让 HUD 自身接收指针事件，避免抢占场景拖拽 */}
-      <div className="pointer-events-none absolute inset-0 z-20 select-none">
+      <div className="scene-hud pointer-events-none absolute inset-0 z-20 select-none">
         <BrandMark name={nickname ?? ""} onSave={saveNickname} />
 
         {/* ---------------- 右上：语言切换 + 工具栏 ----------------
             窄屏竖向每行两个图标，避开品牌；横屏排成一行，给摄像头预览留空间。 */}
         <div
-          className="scene-tools pointer-events-auto absolute right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 md:flex-row md:items-center md:gap-2.5"
+          className="scene-tools pointer-events-auto absolute z-20 right-5 top-5 flex flex-col items-end gap-2 md:right-7 md:top-7 min-[880px]:flex-row min-[880px]:items-center min-[880px]:gap-2.5"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <LanguageSwitch />
 
           <span
             aria-hidden="true"
-            className="hidden h-4 w-px bg-white/12 md:block"
+            className="hidden h-4 w-px bg-white/12 min-[880px]:block"
           />
 
-          <div className="grid grid-cols-2 gap-2 sm:flex landscape:flex">
+          <div className="grid grid-cols-2 gap-2 md:flex landscape:flex">
             <IconButton
               label={showCam ? t("hud.camera.hide") : t("hud.camera.show")}
               active={showCam}
@@ -396,6 +494,8 @@ export default function GestureOverlay({
               </svg>
             </IconLink>
 
+            <SpeedControls bus={bus} />
+
             <input
               ref={fileRef}
               type="file"
@@ -410,33 +510,30 @@ export default function GestureOverlay({
         {/* ---------------- 右下：摄像头预览（默认不存在） ---------------- */}
         {showCam && (
           <div
-            className="camera-preview pointer-events-auto absolute bottom-6 right-6 w-[236px] animate-rise-in overflow-hidden rounded-2xl border border-white/12 bg-black/70 shadow-[0_18px_60px_rgba(0,0,0,0.55)] backdrop-blur-md"
+            className="camera-preview pointer-events-auto animate-rise-in overflow-hidden rounded-xl border border-white/20 bg-black/70 backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
-            <div className="relative h-[168px] w-full bg-black">
+            <div className="relative aspect-[4/3] w-full bg-black">
               <div ref={camBox} className="absolute inset-0" />
               <canvas
                 ref={canvasRef}
                 className="absolute inset-0 h-full w-full"
               />
-              {status !== "running" && (
-                <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-[11px] text-white/45">
-                  {status === "loading"
-                    ? messageText || t(STATUS_KEY.loading)
-                    : t(STATUS_KEY[status])}
+              {status === "running" ? (
+                <div title={t(STATUS_KEY.running)} className="absolute left-1 top-1 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-1 text-[10px] text-white/90">
+                  <span className={`h-1 w-1 rounded-full ${handPresent ? "bg-gold" : "bg-white/50"}`} />
+                  {handPresent ? t(POSE_KEY[pose]) : t(POSE_KEY.NONE)}
+                </div>
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center px-1 pt-6 text-center text-[11px] text-white/80">
+                  {t(STATUS_KEY[status])}
                 </div>
               )}
-              <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-black/45 px-2 py-1 text-[9px] uppercase tracking-[0.18em] text-white/65">
-                <span
-                  className={`h-1 w-1 rounded-full ${handPresent ? "bg-gold" : "bg-white/30"}`}
-                />
-                {handPresent ? t(POSE_KEY[pose]) : t(POSE_KEY.NONE)}
-              </div>
               <button
                 type="button"
                 onClick={() => setShowCam(false)}
                 aria-label={t("hud.hidePreview")}
-                className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white/60 transition hover:text-white"
+                className="absolute right-0.5 top-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white/80 transition hover:text-white"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -449,20 +546,17 @@ export default function GestureOverlay({
                 </svg>
               </button>
             </div>
-            <div className="flex items-center justify-between gap-2 px-3 py-2 text-[10px] text-white/35">
-              <span className="min-w-0 truncate">{t(STATUS_KEY[status])}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  bus.stop();
-                  setShowCam(false);
-                  setStatus("idle");
-                }}
-                className="shrink-0 whitespace-nowrap text-white/40 underline decoration-white/20 underline-offset-2 transition hover:text-gold"
-              >
-                {t("hud.closeCamera")}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                bus.stop();
+                setShowCam(false);
+                setStatus("idle");
+              }}
+              className="block h-7 w-full text-[11px] text-white/80 transition hover:text-gold"
+            >
+              {t("hud.closeCamera")}
+            </button>
           </div>
         )}
 
@@ -473,7 +567,7 @@ export default function GestureOverlay({
 
         {/* 上传和照片缩略图 */}
         <div
-          className={`photo-tray pointer-events-auto absolute flex flex-col gap-3 ${cards.length ? "" : "is-empty"}`}
+          className={`photo-tray pointer-events-auto flex flex-col gap-3 ${cards.length ? "" : "is-empty"}`}
           onPointerDown={(e) => e.stopPropagation()}
         >
           {invalid && !showPoster && (
@@ -568,7 +662,7 @@ export default function GestureOverlay({
             所以这里只是一个小卡片，不遮罩、不锁交互。 */}
         {status === "loading" && (
           <div
-            className="pointer-events-auto absolute bottom-[96px] left-1/2 flex w-[min(92vw,360px)] -translate-x-1/2 animate-fade-in flex-col gap-2 rounded-2xl border border-white/10 bg-black/55 px-4 py-3 backdrop-blur-md"
+            className="gesture-notice pointer-events-auto flex w-full max-w-[360px] animate-fade-in flex-col gap-2 rounded-2xl border border-white/10 bg-black/55 px-4 py-3 backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-2">
@@ -601,7 +695,7 @@ export default function GestureOverlay({
         {/* ---------------- 失败提示：说清楚 + 给重试 ---------------- */}
         {needsAttention && (
           <div
-            className="pointer-events-auto absolute bottom-[96px] left-1/2 flex w-[min(92vw,400px)] -translate-x-1/2 animate-fade-in flex-col gap-2.5 rounded-2xl border border-red-400/25 bg-[#1a0d0d]/85 px-4 py-3 backdrop-blur-md"
+            className="gesture-notice pointer-events-auto flex w-full max-w-[400px] animate-fade-in flex-col gap-2.5 rounded-2xl border border-red-400/25 bg-[#1a0d0d]/85 px-4 py-3 backdrop-blur-md"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <p className="text-[11px] leading-[1.6] text-red-200/85">

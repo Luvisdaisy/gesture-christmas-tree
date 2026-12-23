@@ -287,16 +287,81 @@ html:lang(zh) .boot-inner p {
   }
 }
 
-.photo-tray {
-  bottom: var(--safe-bottom);
-  left: clamp(16px, 3vw, 40px);
-  max-width: min(60vw, 660px);
+/* 底部两列共用网格，预览和提示随照片栏的实际高度上移。 */
+.scene-hud {
+  --gutter: clamp(16px, 3vw, 40px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "notice camera" "photos camera";
+  gap: 12px;
+  align-content: end;
+  align-items: end;
+  padding: 0 max(var(--gutter), env(safe-area-inset-right)) var(--safe-bottom)
+    max(var(--gutter), env(safe-area-inset-left));
 }
 
-.photo-tray.is-empty {
-  left: 50%;
-  transform: translateX(-50%);
+.gesture-notice { grid-area: notice; min-width: 0; }
+
+.camera-preview {
+  grid-area: camera;
+  justify-self: end;
+  width: 136px;
 }
+
+.speed-controls {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: min(236px, 100vw - 40px);
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px 12px;
+  border: 1px solid #f5d69745;
+  border-radius: 16px;
+  background: #0b1011e6;
+  color: var(--ivory);
+  font-size: 12px;
+  cursor: default;
+}
+
+.speed-controls label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.speed-controls span {
+  color: var(--champagne);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-controls input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--champagne);
+  cursor: pointer;
+}
+
+/* 窄屏让面板在工具栏左侧展开，避开下方的预览和照片。 */
+@media (max-width: 639px) and (orientation: portrait) {
+  .speed-controls {
+    top: -60px;
+    right: calc(100% + 10px);
+    width: min(236px, 100vw - 138px);
+  }
+}
+
+.photo-tray {
+  grid-area: photos;
+  justify-self: start;
+  min-width: 0;
+  max-width: min(100%, 660px);
+}
+
+.photo-tray.is-empty { grid-column: 1 / -1; justify-self: center; }
 
 .photo-upload {
   display: flex;
@@ -388,6 +453,12 @@ html:lang(zh) .boot-inner p {
   outline-offset: 2px;
 }
 
+.speed-controls input:focus-visible {
+  outline: 2px solid var(--champagne);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
 @media (hover: none) {
   .remove-photo {
     opacity: 1;
@@ -403,23 +474,38 @@ html:lang(zh) .boot-inner p {
     top: var(--safe-top);
   }
 
-  .photo-tray { max-width: calc(100vw - 32px); }
-  .camera-preview {
-    bottom: calc(var(--safe-bottom) + 108px);
-    right: 16px;
-    width: min(45vw, 200px);
-  }
-  .camera-preview > div:first-child { height: auto; aspect-ratio: 4/3; }
   .guide-card input { font-size: 16px; }
   .pose-feedback { top: calc(var(--safe-top) + 96px); }
 }
 
-@media (max-height: 510px) and (orientation: landscape) {
-  .photo-tray.is-empty { left: 20px; transform: none; }
+@media (max-width: 767px) and (orientation: landscape),
+       (max-height: 510px) and (orientation: landscape) {
   .brand-script { font-size: min(3.7vw, 28px); }
-  .photo-tray { bottom: max(12px, env(safe-area-inset-bottom)); }
-  .camera-preview { bottom: 12px; }
-  .photo-tray:not(.is-empty) { max-width: 45vw; }
+}
+
+@media (max-height: 510px) and (orientation: landscape) {
+  .scene-hud {
+    --gutter: 10px;
+    --safe-bottom: max(10px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .speed-controls {
+    width: min(400px, 100vw - 40px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .camera-preview { width: 104px; }
+  .photo-tray { gap: 6px; }
+  .photo-tray.is-empty { justify-self: start; margin-left: 10px; }
+}
+
+@media (max-width: 767px) and (min-height: 511px), (max-width: 519px) {
+  .scene-hud {
+    grid-template-areas: "notice camera" "photos photos";
+    gap: 8px;
+  }
+  .camera-preview { width: clamp(100px, 30vw, 120px); }
+  .gesture-notice { padding: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -523,7 +609,6 @@ html:lang(zh) .boot-inner p {
 }
 
 @media (max-height: 510px) and (orientation: landscape) {
-  .photo-tray:not(.is-empty) { max-width: max(45vw, 280px); }
   .poster-dialog { width: min(640px, calc(100vw - 24px)); }
   .poster-panel { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
   .poster-preview { grid-area: 1 / 1 / 5 / 2; width: max(120px, (100dvh - 60px) * 9 / 16); }
@@ -639,7 +724,6 @@ html:lang(zh) .boot-inner p {
     letter-spacing: 0;
   }
   .photo-tray.is-empty .photo-upload { padding-inline: clamp(14px, 5vw, 24px); }
-  .photo-tray:not(.is-empty) { max-width: calc(100vw - 32px); }
   .tray-actions { flex-wrap: wrap; }
   .is-empty .tray-actions { flex-wrap: nowrap; }
 }
